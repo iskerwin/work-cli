@@ -267,6 +267,38 @@ def test_only_eight_commands_show(box):
     paths = {n["path"] for n in tree}
     assert all(t.get("run", "reimb") in paths for t in map(json.loads, box.run("--describe").splitlines()))
     assert "不认识" in box.run("collect", "--nope", ok=2)
+    from reimb import cli, config
+    assert list(cli.SETTINGS) == list(config.KEYS) and list(cli.PARTS) == list(cli.ONLY)
+    subs = next(a for a in cli.parser()._actions if a.dest == "cmd").choices.values()
+    assert all(hasattr(a, "about") for p in subs for a in p._actions if a.choices)
+    assert "没有这个选项" in box.run("folder", "nope", ok=2)
+
+
+def test_fixed_words_say_what_they_do(box):
+    """In -h, and in Tab as zsh itself splits the list: one entry a word, its description whole."""
+    import re
+    import subprocess
+
+    from reimb import cli
+
+    tab = box.run("--print-completion", "zsh")
+    lists = re.findall(r'^  "[^"]*:\(\((.*)\)\)"$', tab, re.M)
+    script = "".join(f'x="{x}"; eval "ws=( $x )"; print -rl -- $ws; print -- ---\n' for x in lists)
+    said = subprocess.run(["zsh", "-fc", script], capture_output=True, text=True, check=True).stdout.split("---\n")[:-1]
+    got = sorted([tuple(line.split(":", 1)) for line in x.splitlines()] for x in said)
+    wanted = [cli.ACTIONS, cli.SETTINGS, {"set": "改一项设置"}, cli.PARTS, cli.PARTS]  # --only of pack and of archive
+    assert got == sorted(list(w.items()) for w in wanted)
+    for cmd, words in (("folder", cli.ACTIONS), ("config", cli.SETTINGS), ("pack", cli.PARTS), ("archive", cli.PARTS)):
+        text = box.run(cmd, "-h")
+        assert all(re.search(rf"^ +{re.escape(w)} +{re.escape(about)}$", text, re.M) for w, about in words.items()), cmd
+    assert "不搬文件" in cli.ACTIONS["set"] and "10:00" in cli.SETTINGS["reminder"]
+
+
+def test_pack_says_when_the_month_is_needed(box):
+    text = box.run("pack", "-h")
+    assert "打包时默认全部；记下交没交、退回时必须写" in text and text.count("必须写月份") == 3
+    for flag in ("--submitted", "--not-submitted", "--returned"):
+        assert "写上月份" in box.run("pack", flag, "-y", ok=1)
 
 
 def test_layouts_that_real_invoices_have():

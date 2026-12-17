@@ -417,14 +417,28 @@ COMMANDS = {
     "pack": ("月底", "打包报销资料", "定额和费用各打一个 ZIP，只打检查通过的；也用来记下交没交财务。", "new", ["", "202611", "202611 --submitted"]),
     "archive": ("月底", "归档已报销的月份", "财务付清后把当月资料移到 已报销/年份/月份 并锁定，以后一直参与查重。", "move", ["202611"]),
     "check": ("查看", "检查重复、缺票和异常", "逐个核对原件、配票、定额和打好的包，只看不改。", "read", ["", "202611", "--duplicate", "--missing"]),
-    "folder": ("设置", "主目录、扫描来源和模板", "不写动作就列出来。set 换主目录，add、remove 管扫描来源，open 打开主目录。记录文件不见了就用 recover 从备份恢复。", "rewrite", ["", "add ~/Desktop/票", "recover --dry-run"]),
-    "config": ("设置", "报销人、公司、税号、定额和提醒", "不写动作就列出来。", "rewrite", ["", "set amount 1200", "set reminder 10:00", "set mode auto"]),
+    "folder": ("设置", "主目录、扫描来源和模板", "主目录放报销资料，扫描来源是收票时要看的目录。", "rewrite", ["", "add ~/Desktop/票", "recover --dry-run"]),
+    "config": ("设置", "报销人、公司、税号、定额和提醒", "查看或修改设置。", "rewrite", ["", "set amount 1200", "set reminder 10:00", "set mode auto"]),
 }
 TASKS = {
     "": ["发票", "报销单", "报销进度", "费用"], "collect": ["收发票", "发票查重", "整理发票", "下载的发票"], "import": ["报销表", "建报销表", "导入报销单", "配票"],
     "sort": ["定额报销", "凑定额", "整理报销", "补贴"], "pack": ["发票打包", "打包发票", "压缩", "zip", "报销资料"], "archive": ["报销归档", "已报销"],
     "check": ["重复报销", "缺票", "发票检查"], "folder": ["报销目录", "发票来源"], "config": ["发票抬头", "税号", "报销人", "报销额度", "报销提醒"],
 }
+
+
+# what each fixed word means, for -h and for Tab
+ACTIONS = {"set": "换主目录（只改设置，不搬文件）", "add": "加一个扫描来源", "remove": "不再扫描这个来源", "open": "在访达里打开主目录", "recover": "记录文件丢了，从备份恢复"}
+SETTINGS = {"person": "报销人姓名", "company": "公司全称（核对发票抬头）", "tax-id": "公司税号", "amount": "每月定额（元）",
+            "reminder": "每天检查时间（如 10:00，off 停用）", "mode": "检查方式（remind 提醒，auto 自动收票，manual 不检查）"}
+PARTS = {"定额": "只处理定额报销", "费用": "只处理费用报销"}
+
+
+def words(arg: argparse.Action, about: dict[str, str]) -> None:
+    """Limit an argument to these words, each shown with its meaning."""
+    esc = lambda s: re.sub(r"([\\\s:()\[\]'\"`$])", r"\\\1", s)
+    arg.choices, arg.about = list(about), about
+    arg.complete = {"zsh": "((" + " ".join(f"{k}\\:{esc(v)}" for k, v in about.items()) + "))"}
 
 
 class Parser(argparse.ArgumentParser):
@@ -466,22 +480,22 @@ def parser() -> Parser:
         s[name].add_argument("--not-submitted", action="append", type=month, metavar="月份", help="确认这个月的包还没交财务，可以撤下改")
         s[name].add_argument("--returned", action="append", type=month, metavar="月份", help="确认财务已退回这个月的包")
         s[name].add_argument("--correct", action="append", metavar="月份=依据", help="财务授权冲正已报销的月份，写明依据")
-    s["pack"].add_argument("month", **mon)
+    s["pack"].add_argument("month", **{**mon, "help": "YYYYMM（打包时默认全部；记下交没交、退回时必须写）"})
     g = s["pack"].add_mutually_exclusive_group()
-    g.add_argument("--submitted", action="store_true", help="记下已交财务")
-    g.add_argument("--not-submitted", action="store_true", help="记下还没交财务")
-    g.add_argument("--returned", action="store_true", help="记下财务已退回")
+    g.add_argument("--submitted", action="store_true", help="记下已交财务，必须写月份")
+    g.add_argument("--not-submitted", action="store_true", help="记下还没交财务，必须写月份")
+    g.add_argument("--returned", action="store_true", help="记下财务已退回，必须写月份")
     s["archive"].add_argument("month", type=month, metavar="月份", help="YYYYMM")
     for name in ("pack", "archive"):
-        s[name].add_argument("--only", choices=list(ONLY), help="只处理其中一种")
+        words(s[name].add_argument("--only", metavar="种类", help="只处理其中一种"), PARTS)
     s["check"].add_argument("month", **mon)
     s["check"].add_argument("--duplicate", action="store_true", help="只看重复")
     s["check"].add_argument("--missing", action="store_true", help="只看缺的：原件、配票、定额")
-    s["folder"].add_argument("action", nargs="?", choices=["set", "add", "remove", "open", "recover"], metavar="动作", help="set、add、remove、open、recover")
+    words(s["folder"].add_argument("action", nargs="?", metavar="动作", help="不写就列出来"), ACTIONS)
     s["folder"].add_argument("dir", nargs="?", metavar="目录", help="目录；recover 时是备份文件（默认最新一份）").complete = shtab.FILE
     s["folder"].add_argument("--from-files", action="store_true", help="没有能用的备份时，recover 只按文件重建")
-    s["config"].add_argument("action", nargs="?", choices=["set"], metavar="动作", help="set")
-    s["config"].add_argument("key", nargs="?", choices=list(config.KEYS), metavar="项目", help="、".join(config.KEYS))
+    words(s["config"].add_argument("action", nargs="?", metavar="动作", help="不写就列出来"), {"set": "改一项设置"})
+    words(s["config"].add_argument("key", nargs="?", metavar="项目", help="要改的设置"), SETTINGS)
     s["config"].add_argument("value", nargs="?", metavar="值", help="新的值")
     for name in COMMANDS:
         if name != "check":
@@ -489,6 +503,10 @@ def parser() -> Parser:
             s[name].add_argument("-n", "--dry-run", action="store_true", help="只看要改什么，不执行")
         s[name].set_defaults(func=globals()[f"cmd_{name}"])
     return p
+
+
+def meanings(x: argparse.Action) -> str:
+    return "".join(f"\n        {k:<9} {v}" for k, v in getattr(x, "about", {}).items())
 
 
 def tree() -> list[dict]:
@@ -502,20 +520,21 @@ def tree() -> list[dict]:
         + "\n\n会改文件的命令先列出要改什么，问一句再做；-n 只看，-y 不问。\n\n  --describe  --describe-commands  --print-completion zsh  给 can、cf 和 Tab 用"
     out = [dict(path="reimb", parent="", usage="reimb", desc="收发票、配报销表、凑定额、打包、归档", help=top, options=[], examples=["reimb"], effect="read", undo=False)]
     for name, (_, summary, text, effect, examples) in COMMANDS.items():
-        pos, opts = [], []
+        pos, opts, told = [], [], {}
         for x in subs[name]._actions:
             if x.dest == "help":
                 continue
             if not x.option_strings:
                 many = {"?": f"[{x.metavar}]", "*": f"[{x.metavar}…]"}.get(x.nargs, f"<{x.metavar}>")
-                pos.append((many, x.help))
+                pos.append((many, x.help + meanings(x)))
                 continue
             flag = x.nargs == 0
             value = "" if flag else x.metavar or "|".join(x.choices or [])
             opts.append(dict(flag=x.option_strings[-1], value=value, required=False, type="bool" if flag else "str", default=False if flag else None,
                              choices=list(x.choices or []), desc=x.help))
+            told[x.option_strings[-1]] = meanings(x)
         usage = " ".join([f"reimb {name}", *(u for u, _ in pos)])
-        shown = [(u, h) for u, h in pos] + [(" ".join(filter(None, (o["flag"], o["value"] and f"<{o['value']}>"))), o["desc"]) for o in opts]
+        shown = [(u, h) for u, h in pos] + [(" ".join(filter(None, (o["flag"], o["value"] and f"<{o['value']}>"))), o["desc"] + told[o["flag"]]) for o in opts]
         body = f"reimb {name}：{summary}\n\n  {usage}\n\n{text}\n\n" + "\n".join(f"  {u}\n      {h}" for u, h in shown)
         ex = [f"reimb {name} {e}".strip() for e in examples]
         body += "\n\n示例\n" + "\n".join(f"  {e}" for e in ex)
