@@ -1,0 +1,27 @@
+[project]
+name = "reimb"
+version = "0.1.0"
+description = "报销：收票、配报销表、凑定额、打包、归档"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "openpyxl>=3.1.5",
+    "pypdf>=6",
+    "shtab>=1.7",
+]
+
+[project.scripts]
+reimb = "reimb.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["uv_build>=0.8,<1"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
