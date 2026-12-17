@@ -286,17 +286,17 @@ def test_fixed_words_say_what_they_do(box):
     script = "".join(f'x="{x}"; eval "ws=( $x )"; print -rl -- $ws; print -- ---\n' for x in lists)
     said = subprocess.run(["zsh", "-fc", script], capture_output=True, text=True, check=True).stdout.split("---\n")[:-1]
     got = sorted([tuple(line.split(":", 1)) for line in x.splitlines()] for x in said)
-    wanted = [cli.ACTIONS, cli.SETTINGS, {"set": "改一项设置"}, cli.PARTS, cli.PARTS]  # --only of pack and of archive
+    wanted = [cli.ACTIONS, cli.SETTINGS, {"set": "修改设置"}, cli.PARTS, cli.PARTS]  # --only of pack and of archive
     assert got == sorted(list(w.items()) for w in wanted)
     for cmd, words in (("folder", cli.ACTIONS), ("config", cli.SETTINGS), ("pack", cli.PARTS), ("archive", cli.PARTS)):
         text = box.run(cmd, "-h")
         assert all(re.search(rf"^ +{re.escape(w)} +{re.escape(about)}$", text, re.M) for w, about in words.items()), cmd
-    assert "不搬文件" in cli.ACTIONS["set"] and "10:00" in cli.SETTINGS["reminder"]
+    assert "不移动文件" in cli.ACTIONS["set"] and "10:00" in cli.SETTINGS["reminder"]
 
 
 def test_pack_says_when_the_month_is_needed(box):
     text = box.run("pack", "-h")
-    assert "打包时默认全部；记下交没交、退回时必须写" in text and text.count("必须写月份") == 3
+    assert "打包时默认全部，标记状态时需指定" in text and text.count("（需指定月份）") == 3
     for flag in ("--submitted", "--not-submitted", "--returned"):
         assert "写上月份" in box.run("pack", flag, "-y", ok=1)
 

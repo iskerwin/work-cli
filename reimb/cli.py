@@ -409,16 +409,16 @@ def cmd_check(a: argparse.Namespace) -> int:
 
 COMMANDS = {
     # name: (group, summary, description, effect, examples)
-    "collect": ("平时", "收票、验票、查重", "从下载等目录收下抬头、税号合格且没重复的发票，移到 待分配。其余留在原处并说明原因；压缩包里的票取出来，压缩包不动。",
+    "collect": ("平时", "收集发票并验票、查重", "从下载等目录收集抬头和税号正确、没有重复的发票，移到 待分配。其余留在原处并说明原因；压缩包里的发票会取出，压缩包本身不动。",
                 "move,new", ["", "~/Desktop/票", "--dry-run"]),
-    "import": ("月底", "导入 Ledger X 的报销单并配票", "套用报销模板生成当月报销表，逐笔配发票。票号一致或唯一对得上才自动配；已用于定额报销的票只按票号或你的指定调出，并补齐原月。",
+    "import": ("月底", "导入 Ledger X 的报销单并配票", "套用报销模板生成当月报销表，并逐笔配票。票号一致或只有一张对得上时才自动配；已用于定额报销的发票只按票号或你的指定调出，并补齐原月份。",
                "move,new,rewrite", ["报销单-202611.xlsx", "报销单.xlsx --month 202611 --pick 3=12345678"]),
-    "sort": ("月底", "凑定额报销", "先把没配上的报销行再配一次，再用剩下的票从最早的月份起凑定额。", "move", ["", "202611", "--until 202611 --dry-run", "--reserve 12345678"]),
-    "pack": ("月底", "打包报销资料", "定额和费用各打一个 ZIP，只打检查通过的；也用来记下交没交财务。", "new", ["", "202611", "202611 --submitted"]),
-    "archive": ("月底", "归档已报销的月份", "财务付清后把当月资料移到 已报销/年份/月份 并锁定，以后一直参与查重。", "move", ["202611"]),
-    "check": ("查看", "检查重复、缺票和异常", "逐个核对原件、配票、定额和打好的包，只看不改。", "read", ["", "202611", "--duplicate", "--missing"]),
-    "folder": ("设置", "主目录、扫描来源和模板", "主目录放报销资料，扫描来源是收票时要看的目录。", "rewrite", ["", "add ~/Desktop/票", "recover --dry-run"]),
-    "config": ("设置", "报销人、公司、税号、定额和提醒", "查看或修改设置。", "rewrite", ["", "set amount 1200", "set reminder 10:00", "set mode auto"]),
+    "sort": ("月底", "凑定额报销", "先为未配票的报销行重新配票，再用剩余发票从最早的月份起凑定额。", "move", ["", "202611", "--until 202611 --dry-run", "--reserve 12345678"]),
+    "pack": ("月底", "打包报销资料", "定额和费用各打包为一个 ZIP，仅打包检查通过的部分；也用来标记是否已交财务。", "new", ["", "202611", "202611 --submitted"]),
+    "archive": ("月底", "归档已报销的月份", "财务付清后，将当月资料移到 已报销/年份/月份 并锁定，以后仍参与查重。", "move", ["202611"]),
+    "check": ("查看", "检查重复、缺票和异常", "逐项核对原件、配票、定额和已打的包，不修改文件。", "read", ["", "202611", "--duplicate", "--missing"]),
+    "folder": ("设置", "管理主目录和扫描来源", "主目录存放报销资料，扫描来源是收集发票时查找的目录。", "rewrite", ["", "add ~/Desktop/票", "recover --dry-run"]),
+    "config": ("设置", "查看或修改报销设置", "设置报销人、公司、税号、定额和每天的检查。", "rewrite", ["", "set amount 1200", "set reminder 10:00", "set mode auto"]),
 }
 TASKS = {
     "": ["发票", "报销单", "报销进度", "费用"], "collect": ["收发票", "发票查重", "整理发票", "下载的发票"], "import": ["报销表", "建报销表", "导入报销单", "配票"],
@@ -428,10 +428,10 @@ TASKS = {
 
 
 # what each fixed word means, for -h and for Tab
-ACTIONS = {"set": "换主目录（只改设置，不搬文件）", "add": "加一个扫描来源", "remove": "不再扫描这个来源", "open": "在访达里打开主目录", "recover": "记录文件丢了，从备份恢复"}
-SETTINGS = {"person": "报销人姓名", "company": "公司全称（核对发票抬头）", "tax-id": "公司税号", "amount": "每月定额（元）",
+ACTIONS = {"set": "更改主目录（不移动文件）", "add": "添加扫描来源", "remove": "移除扫描来源（不删除目录）", "open": "在访达中打开主目录", "recover": "从备份恢复报销记录"}
+SETTINGS = {"person": "报销人姓名", "company": "公司全称（用于核对发票抬头）", "tax-id": "公司税号", "amount": "每月定额（元）",
             "reminder": "每天检查时间（如 10:00，off 停用）", "mode": "检查方式（remind 提醒，auto 自动收票，manual 不检查）"}
-PARTS = {"定额": "只处理定额报销", "费用": "只处理费用报销"}
+PARTS = {"定额": "仅处理定额报销", "费用": "仅处理费用报销"}
 
 
 def words(arg: argparse.Action, about: dict[str, str]) -> None:
@@ -464,43 +464,43 @@ def parser() -> Parser:
         s[name].add_argument("-h", "--help", action="help", help="显示用法")
     mon = dict(nargs="?", type=month, metavar="月份", help="YYYYMM（默认全部）")
 
-    s["collect"].add_argument("dirs", nargs="*", metavar="目录", help="这次只看这些目录或压缩包（默认看扫描来源）").complete = shtab.FILE
-    s["collect"].add_argument("--accept", action="append", metavar="文件[=金额]", help="看过没问题，收下读不出来的票（抬头不对的除外）").complete = shtab.FILE
+    s["collect"].add_argument("dirs", nargs="*", metavar="目录", help="指定目录或压缩包（默认全部扫描来源）").complete = shtab.FILE
+    s["collect"].add_argument("--accept", action="append", metavar="文件[=金额]", help="人工确认后收下无法识别的发票（抬头不符的除外）").complete = shtab.FILE
     s["import"].add_argument("file", metavar="报销单", help="Ledger X 导出的 xlsx 或 csv").complete = {"zsh": "_files -g '*.(xlsx|csv)'"}
-    s["import"].add_argument("--month", type=month, metavar="月份", help="YYYYMM（默认从文件名或日期看出）")
-    s["import"].add_argument("--repeat-ok", action="store_true", help="确认和其他月份相同的行是另一笔")
-    s["sort"].add_argument("month", **{**mon, "help": "只凑这个月，YYYYMM"})
-    s["sort"].add_argument("--from", dest="start", type=month, metavar="月份", help="从这个月凑起（默认最早没凑够的）")
-    s["sort"].add_argument("--until", type=month, metavar="月份", help="凑到这个月（默认上月）")
-    s["sort"].add_argument("--reserve", action="append", metavar="票号[=月份]", help="把票留给实报，已在定额里的会调出来")
-    s["sort"].add_argument("--unreserve", action="append", metavar="票号", help="取消预留")
-    s["sort"].add_argument("--no-claims", action="store_true", help="确认没导入报销表的月份没有要留给实报的票")
+    s["import"].add_argument("--month", type=month, metavar="月份", help="指定月份，YYYYMM（默认按文件名或日期判断）")
+    s["import"].add_argument("--repeat-ok", action="store_true", help="确认与其他月份相同的行是另一笔支出")
+    s["sort"].add_argument("month", **{**mon, "help": "仅凑指定月份，YYYYMM（默认到上月为止未凑足的月份）"})
+    s["sort"].add_argument("--from", dest="start", type=month, metavar="月份", help="指定起始月份（默认最早未凑足的月份）")
+    s["sort"].add_argument("--until", type=month, metavar="月份", help="指定截止月份（默认上月）")
+    s["sort"].add_argument("--reserve", action="append", metavar="票号[=月份]", help="预留发票给实报（已用于定额的会调出）")
+    s["sort"].add_argument("--unreserve", action="append", metavar="票号", help="取消预留发票")
+    s["sort"].add_argument("--no-claims", action="store_true", help="确认未导入报销表的月份没有需要预留的发票")
     for name, what in (("import", "行号=票号"), ("sort", "月份:行号=票号")):
-        s[name].add_argument("--pick", action="append", metavar=what, help="指定这一行用哪张票；也可写 无、收据")
-        s[name].add_argument("--not-submitted", action="append", type=month, metavar="月份", help="确认这个月的包还没交财务，可以撤下改")
-        s[name].add_argument("--returned", action="append", type=month, metavar="月份", help="确认财务已退回这个月的包")
-        s[name].add_argument("--correct", action="append", metavar="月份=依据", help="财务授权冲正已报销的月份，写明依据")
-    s["pack"].add_argument("month", **{**mon, "help": "YYYYMM（打包时默认全部；记下交没交、退回时必须写）"})
+        s[name].add_argument("--pick", action="append", metavar=what, help="指定报销行使用的发票（也可写 无、收据）")
+        s[name].add_argument("--not-submitted", action="append", type=month, metavar="月份", help="确认该月的包未交财务（会撤下旧包）")
+        s[name].add_argument("--returned", action="append", type=month, metavar="月份", help="确认财务已退回该月的包（会撤下旧包）")
+        s[name].add_argument("--correct", action="append", metavar="月份=依据", help="更正已报销的月份（需财务授权，并写明依据）")
+    s["pack"].add_argument("month", **{**mon, "help": "YYYYMM（打包时默认全部，标记状态时需指定）"})
     g = s["pack"].add_mutually_exclusive_group()
-    g.add_argument("--submitted", action="store_true", help="记下已交财务，必须写月份")
-    g.add_argument("--not-submitted", action="store_true", help="记下还没交财务，必须写月份")
-    g.add_argument("--returned", action="store_true", help="记下财务已退回，必须写月份")
+    g.add_argument("--submitted", action="store_true", help="标记为已交财务（需指定月份）")
+    g.add_argument("--not-submitted", action="store_true", help="标记为未交财务（需指定月份）")
+    g.add_argument("--returned", action="store_true", help="标记为财务已退回（需指定月份）")
     s["archive"].add_argument("month", type=month, metavar="月份", help="YYYYMM")
     for name in ("pack", "archive"):
-        words(s[name].add_argument("--only", metavar="种类", help="只处理其中一种"), PARTS)
+        words(s[name].add_argument("--only", metavar="种类", help="指定处理的种类（默认两种都处理）"), PARTS)
     s["check"].add_argument("month", **mon)
-    s["check"].add_argument("--duplicate", action="store_true", help="只看重复")
-    s["check"].add_argument("--missing", action="store_true", help="只看缺的：原件、配票、定额")
-    words(s["folder"].add_argument("action", nargs="?", metavar="动作", help="不写就列出来"), ACTIONS)
-    s["folder"].add_argument("dir", nargs="?", metavar="目录", help="目录；recover 时是备份文件（默认最新一份）").complete = shtab.FILE
-    s["folder"].add_argument("--from-files", action="store_true", help="没有能用的备份时，recover 只按文件重建")
-    words(s["config"].add_argument("action", nargs="?", metavar="动作", help="不写就列出来"), {"set": "改一项设置"})
-    words(s["config"].add_argument("key", nargs="?", metavar="项目", help="要改的设置"), SETTINGS)
-    s["config"].add_argument("value", nargs="?", metavar="值", help="新的值")
+    s["check"].add_argument("--duplicate", action="store_true", help="仅检查重复")
+    s["check"].add_argument("--missing", action="store_true", help="仅检查缺少的原件、配票和定额")
+    words(s["folder"].add_argument("action", nargs="?", metavar="动作", help="要执行的操作（省略时列出当前设置）"), ACTIONS)
+    s["folder"].add_argument("dir", nargs="?", metavar="目录", help="目标目录（recover 时为备份文件，默认最新一份）").complete = shtab.FILE
+    s["folder"].add_argument("--from-files", action="store_true", help="按现有文件重建记录（仅用于 recover，会丢失预留、提交状态和冲正记录）")
+    words(s["config"].add_argument("action", nargs="?", metavar="动作", help="要执行的操作（省略时列出当前设置）"), {"set": "修改设置"})
+    words(s["config"].add_argument("key", nargs="?", metavar="项目", help="设置项"), SETTINGS)
+    s["config"].add_argument("value", nargs="?", metavar="值", help="设置的值")
     for name in COMMANDS:
         if name != "check":
             s[name].add_argument("-y", "--yes", action="store_true", help="跳过确认，直接执行")
-            s[name].add_argument("-n", "--dry-run", action="store_true", help="只看要改什么，不执行")
+            s[name].add_argument("-n", "--dry-run", action="store_true", help="仅预览改动，不执行")
         s[name].set_defaults(func=globals()[f"cmd_{name}"])
     return p
 
@@ -517,7 +517,7 @@ def tree() -> list[dict]:
     for name, (group, summary, *_rest) in COMMANDS.items():
         groups.setdefault(group, []).append(f"  reimb {name:<9} {summary}")
     top = p.description + "\n\n  reimb           现状和下一步\n\n" + "\n\n".join(f"{g}\n" + "\n".join(x) for g, x in groups.items()) \
-        + "\n\n会改文件的命令先列出要改什么，问一句再做；-n 只看，-y 不问。\n\n  --describe  --describe-commands  --print-completion zsh  给 can、cf 和 Tab 用"
+        + "\n\n会修改文件的命令先列出改动，确认后执行；-n 仅预览，-y 跳过确认。\n\n  --describe  --describe-commands  --print-completion zsh  给 can、cf 和 Tab 用"
     out = [dict(path="reimb", parent="", usage="reimb", desc="收发票、配报销表、凑定额、打包、归档", help=top, options=[], examples=["reimb"], effect="read", undo=False)]
     for name, (_, summary, text, effect, examples) in COMMANDS.items():
         pos, opts, told = [], [], {}
