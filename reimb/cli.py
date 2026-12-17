@@ -430,7 +430,11 @@ TASKS = {
 # what each fixed word means, for -h and for Tab
 ACTIONS = {"set": "更改主目录（不移动文件）", "add": "添加扫描来源", "remove": "移除扫描来源（不删除目录）", "open": "在访达中打开主目录", "recover": "从备份恢复报销记录"}
 SETTINGS = {"person": "报销人姓名", "company": "公司全称（用于核对发票抬头）", "tax-id": "公司税号", "amount": "每月定额（元）",
-            "reminder": "每天检查时间（如 10:00，off 停用）", "mode": "检查方式（remind 提醒，auto 自动收票，manual 不检查）"}
+            "reminder": "每天检查时间（如 10:00，off 停用）", "mode": "每天检查的处理方式"}
+VALUES = {  # offered after `config set <项目>`; mode takes nothing else, reminder any time of day
+    "mode": {"remind": "有新发票时提醒，不移动文件（默认）", "auto": "自动收集检查合格的发票", "manual": "不自动检查"},
+    "reminder": {"10:00": "每天 10:00 检查（默认，可填其他时间）", "off": "停用每天的检查"},
+}
 PARTS = {"定额": "仅处理定额报销", "费用": "仅处理费用报销"}
 
 
@@ -439,6 +443,15 @@ def words(arg: argparse.Action, about: dict[str, str]) -> None:
     esc = lambda s: re.sub(r"([\\\s:()\[\]'\"`$])", r"\\\1", s)
     arg.choices, arg.about = list(about), about
     arg.complete = {"zsh": "((" + " ".join(f"{k}\\:{esc(v)}" for k, v in about.items()) + "))"}
+
+
+def value_tab() -> str:
+    """The zsh function that completes a setting's value by the setting before it; others are typed freely."""
+    quoted = lambda s: "'" + s.replace("'", "'\\''") + "'"
+    cases = "".join(f"    {key}) choices=({' '.join(quoted(k.replace(':', chr(92) + ':') + ':' + v) for k, v in about.items())}) ;;\n"
+                    for key, about in VALUES.items())
+    return ("_reimb_value() {\n  local -a before=( ${words[1,CURRENT-1]:#-*} ) choices\n  case $before[-1] in\n" + cases
+            + "    *) _message '设置的值'; return ;;\n  esac\n  _describe -t values '设置的值' choices\n}\n")
 
 
 class Parser(argparse.ArgumentParser):
@@ -496,7 +509,8 @@ def parser() -> Parser:
     s["folder"].add_argument("--from-files", action="store_true", help="按现有文件重建记录（仅用于 recover，会丢失预留、提交状态和冲正记录）")
     words(s["config"].add_argument("action", nargs="?", metavar="动作", help="要执行的操作（省略时列出当前设置）"), {"set": "修改设置"})
     words(s["config"].add_argument("key", nargs="?", metavar="项目", help="设置项"), SETTINGS)
-    s["config"].add_argument("value", nargs="?", metavar="值", help="设置的值")
+    v = s["config"].add_argument("value", nargs="?", metavar="值", help="设置的值")
+    v.complete, v.about = {"zsh": "_reimb_value"}, {f"{key} {k}": about for key, words_ in VALUES.items() for k, about in words_.items()}
     for name in COMMANDS:
         if name != "check":
             s[name].add_argument("-y", "--yes", action="store_true", help="跳过确认，直接执行")
@@ -506,7 +520,9 @@ def parser() -> Parser:
 
 
 def meanings(x: argparse.Action) -> str:
-    return "".join(f"\n        {k:<9} {v}" for k, v in getattr(x, "about", {}).items())
+    about = getattr(x, "about", {})
+    width = max([9, *map(len, about)])
+    return "".join(f"\n        {k:<{width}} {v}" for k, v in about.items())
 
 
 def tree() -> list[dict]:
@@ -564,7 +580,7 @@ def main(argv: list[str] | None = None) -> int:
         if argv == ["--print-completion", "zsh"]:
             import shtab
 
-            print(shtab.complete(parser(), "zsh"))
+            print(shtab.complete(parser(), "zsh", preamble={"zsh": value_tab()}))
             return 0
         if argv == ["_daily"]:  # launchd
             return daily.run()

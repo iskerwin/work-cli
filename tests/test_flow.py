@@ -294,6 +294,37 @@ def test_fixed_words_say_what_they_do(box):
     assert "不移动文件" in cli.ACTIONS["set"] and "10:00" in cli.SETTINGS["reminder"]
 
 
+def test_setting_values_are_offered_by_setting(box):
+    """mode and reminder offer their own words with what they mean; every other setting is typed freely."""
+    import re
+    import subprocess
+
+    from reimb import cli, config
+
+    assert list(cli.VALUES["mode"]) == list(config.MODES)
+    tab = box.run("--print-completion", "zsh")
+    function = re.search(r"^_reimb_value\(\) \{\n.*?^\}$", tab, re.M | re.S).group(0)
+    assert '"' + ":设置的值:_reimb_value" + '"' in tab
+
+    def offered(*words) -> dict[str, str]:
+        """What zsh hands to its list, a colon inside a word written \\:"""
+        script = function + '\n_message() { }\n_describe() { print -rl -- ${(P)4} }\nwords=( "$@" "" ); CURRENT=$#words; _reimb_value'
+        out = subprocess.run(["zsh", "-fc", script, "zsh", *words], capture_output=True, text=True)
+        assert not out.stderr
+        pairs = [re.fullmatch(r"((?:[^:\\]|\\.)*):(.*)", x).groups() for x in out.stdout.splitlines()]
+        return {w.replace("\\:", ":"): about for w, about in pairs}
+
+    for key in config.KEYS:
+        assert offered("config", "set", key) == offered("config", "-n", "set", key, "-y") == cli.VALUES.get(key, {}), key
+    text = box.run("config", "-h")
+    for key, words in cli.VALUES.items():
+        assert all(re.search(rf"^ +{key} {w} +{re.escape(about)}$", text, re.M) for w, about in words.items())
+    for key, value in (("reminder", "08:30"), ("reminder", "off"), ("reminder", "10:00"), ("mode", "auto"), ("mode", "manual"), ("mode", "remind"), ("person", "off")):
+        box.run("config", "set", key, value, "-y")
+    box.run("config", "set", "mode", "off", "-y", ok=1)
+    box.run("config", "set", "reminder", "auto", "-y", ok=1)
+
+
 def test_pack_says_when_the_month_is_needed(box):
     text = box.run("pack", "-h")
     assert "打包时默认全部，标记状态时需指定" in text and text.count("（需指定月份）") == 3
