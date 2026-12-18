@@ -1,1 +1,64 @@
 # stock
+
+采购、库存、结算和内部成本管理。多家公司共用一套物品库，个人在本机使用。独立的 uv 项目，只通过公开命令行和文件与 project、device、doc、reimb 交接。
+
+```sh
+uv sync --offline --frozen
+uv run --offline --frozen stock            # 选择界面；新库会先引导添加公司、仓库、供应商和物品
+uv run --offline --frozen stock -h
+uv run --offline --frozen pytest           # 只用临时目录和合成数据
+```
+
+还没有安装到 PATH，也没有在 `can` 登记；下文的 `stock` 都指 `uv run --offline --frozen stock`。
+
+## 命令
+
+| 命令 | 做什么 |
+|---|---|
+| `list` `show` | 列出物品、库存、采购单和资料；按单号、条码、序列号、批次或名称看详情 |
+| `item` `supplier` | 物品（条码、包装换算、标签）和供应商档案 |
+| `purchase` | 项目需求、计划、采购单、补单价、退换货、关闭 |
+| `inventory` | 收货、期初、领用、消耗、退库、借还、调拨、在途、质检、报废、盘点、预留 |
+| `settle` | 付款、抵扣、退款、发票、垫付报销 |
+| `price` | 报价、比价、成本和报价测算、批次补价 |
+| `scan` | 识别单据（待确认 → 入账）、扫码查找 |
+| `report` | 提醒、分布、流水、项目成本、预算、对账等，可导出 Excel |
+| `adopt` | 导入 Excel：物品、供应商、项目、期初、历史采购、采购、报价、需求、设备编号 |
+| `config` `history` `undo` | 公司、位置、项目、设置、备份恢复；操作历史；冲销 |
+
+写入都先预览：终端里会问一句；`-n` 仅预览改动，不执行；`-y` 跳过确认，直接执行；`--json` 输出结构化结果。预览返回 `库版本`，执行时加 `--expect <版本>`，之后有人改过就停下。
+
+退出码：0 完成；1 冲突、重复或结果不完整；2 出错；3 仅预览，没有执行；130 取消。
+
+## 例子
+
+```sh
+stock item add 网线 --set 单位=米,管理=分段 --pack 箱=305
+stock purchase add 网线 5箱 --price 610 --supplier 某供应商 --fee 运费=60
+stock inventory receive <采购单>
+stock inventory issue 网线 380米 --project 滨江          # 剩 3×305 和一段 230
+stock inventory return 网线 '20;10' --from <领用单>       # 两段余料，继承原批次
+stock settle pay 6000 --order <单一> --order <单二>=3000
+stock settle invoice <发票号> 10000 --order <单一> --order <单二> --order <单三>
+stock price calc --project 滨江 --install 比例=10% --doc 底价.json   # 再 doc fill 底价单 底价.xlsx --values 底价.json
+```
+
+## Tab 补全
+
+```zsh
+fpath=(~/Developer/stock/completions $fpath); autoload -Uz compinit; compinit
+```
+
+改了命令后重新生成：`uv run stock --print-completion > completions/_stock`（测试会核对）。
+
+## 文件位置
+
+| 内容 | 位置 | 环境变量 |
+|---|---|---|
+| 主库 | `~/.local/share/stock/stock.db`（拒绝放在 iCloud 等同步盘） | `STOCK_HOME` |
+| 备份 | 主库旁的 `backup/`，每天第一次写入前自动一份，留 30 份 | 同上 |
+| 本机编号、图片识别程序 | `~/.local/state/stock/` | `STOCK_STATE`、`STOCK_OCR_CACHE` |
+
+其他环境变量：`STOCK_OPERATOR`（操作人）、`STOCK_LOCK_WAIT`（等锁秒数，默认 10）、`STOCK_VISION_CMD`（代替真实模型的命令，测试用）、`STOCK_TODAY`（测试用）。
+
+业务规则、边界和没做的部分见 [设计](docs/设计.md)。

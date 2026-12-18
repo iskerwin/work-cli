@@ -150,6 +150,9 @@ def statement(db: Db, f: dict) -> list[dict]:
 def flow(db: Db, f: dict) -> list[dict]:
     cond, args = _filter(db, "m", f)
     when, more = _period(f)
+    if f.get("doc"):
+        cond += " AND m.doc_id=?"
+        args.append(f["doc"])
     return [{"日期": x["date"], "单号": x["no"], "类型": ("冲销 " if x["reverses"] else "") + x["kind"], "物品": f"{x['icode']} {title(x)}", "数量": q(x["qty"]), "单位": x["unit"], "金额": m(x["value"]), "位置": x["location"],
              "所有者": x["owner"], "使用公司": x["user"] or "", "项目": x["project"] or "", "批次": x["batch"], "序列号": x["serial"], "经手": x["operator"]}
             for x in db.all(f"""SELECT m.*, d.no, d.date, d.operator, d.reverses, i.code icode, i.name, i.brand, i.model, i.spec, i.unit, l.name location, c.name owner, u.name user, p.name project, b.code batch, s.serial
@@ -424,7 +427,7 @@ def document(db: Db, d) -> dict:
         out["明细"] = lines
         out["费用"] = [{"名称": x["name"], "金额": m(x["amount"]), "分摊": x["mode"]} for x in db.all("SELECT * FROM po_fee WHERE po_id=?", d["id"])]
         out["分期"] = [{"名称": x["name"], "金额": m(x["amount"]), "日期": x["due"]} for x in db.all("SELECT * FROM po_due WHERE po_id=? ORDER BY due", d["id"])]
-    moves = [x for x in flow(db, {}) if x["单号"] == d["no"]]
+    moves = flow(db, {"doc": d["id"]})
     if moves:
         out["流水"] = [{k: x[k] for k in ("类型", "物品", "数量", "单位", "金额", "位置", "所有者", "项目", "批次", "序列号")} for x in moves]
     out["后续单据"] = [{"单号": x["no"], "类型": x["kind"], "状态": x["status"]} for x in db.all("SELECT d.* FROM dep JOIN doc d ON d.id=dep.doc_id WHERE dep.on_id=? ORDER BY d.id", d["id"])]
