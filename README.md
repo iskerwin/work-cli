@@ -9,7 +9,9 @@ uv run --offline --frozen stock -h
 uv run --offline --frozen pytest           # 只用临时目录和合成数据
 ```
 
-还没有安装到 PATH，也没有在 `can` 登记；下文的 `stock` 都指 `uv run --offline --frozen stock`。
+在仓库目录内试用时，下文的 `stock` 都指 `uv run --offline --frozen stock`。上面的离线命令需要本机已缓存依赖。首次下载依赖请运行 `zsh -ic 'net-with-proxy uv sync --frozen' </dev/null`。
+
+命令通过 `--describe` 和 `--describe-commands` 提供任务和参数说明。dotfiles 的 `catalog.toml` 已登记「采购库存」归属，本机正式安装为 uv 工具后，`can` 才会自动收录这些命令。
 
 ## 命令
 
