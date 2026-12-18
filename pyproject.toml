@@ -1,0 +1,26 @@
+[project]
+name = "device"
+version = "0.1.0"
+description = "智慧消防及弱电智能化设备：安装照片、项目设备清单、平台入库、点位、验收、维护和公司台账"
+requires-python = ">=3.12"
+dependencies = [
+    "openpyxl>=3.1.5",
+    "pillow>=11",
+    "xlrd>=2.0.2",
+]
+
+[project.scripts]
+device = "device.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "xlwt>=1.3.0"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["device"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
