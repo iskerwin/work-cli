@@ -40,7 +40,8 @@ stock inventory issue 网线 380米 --project 滨江          # 剩 3×305 和�
 stock inventory return 网线 '20;10' --from <领用单>       # 两段余料，继承原批次
 stock settle pay 6000 --order <单一> --order <单二>=3000
 stock settle invoice <发票号> 10000 --order <单一> --order <单二> --order <单三>
-stock price calc --project 滨江 --install 比例=10% --doc 底价.json   # 再 doc fill 底价单 底价.xlsx --values 底价.json
+stock price calc --project 滨江 --install '单位=50/台'               # 行合计到分，单价不取整
+stock price calc --project 滨江 --rounding 元 --doc 底价.json       # 整元单价，再 doc fill 底价单 底价.xlsx --values 底价.json
 ```
 
 ## Tab 补全

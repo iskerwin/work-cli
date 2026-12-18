@@ -291,7 +291,8 @@ def build() -> Parser:
     p.add_argument("--factor", metavar="系数", default="", help="指定报价系数（默认 1.15）")
     x = p.add_argument("--install", metavar="方式", default="不计", help="指定安装费算法（默认不计）")
     x.words_lead = pricing.INSTALL
-    files(p.add_argument("--doc", metavar="文件", help="导出底价单数据（.json，供 doc fill 底价单 --values 使用）"))
+    words(p.add_argument("--rounding", metavar="取整", default="分", help="指定报价取整方式（默认分）"), pricing.ROUNDING)
+    files(p.add_argument("--doc", metavar="文件", help="导出 doc 底价单数据（.json，金额不一致时不导出）"))
     p = _writes(_add(g, "batch", "补录期初、盘盈批次的单价", do_batch))
     p.add_argument("code", metavar="批次", help="批次编号（PC- 开头）")
     p.add_argument("price", metavar="单价", help="含税单价（按基本单位）")
@@ -707,7 +708,7 @@ def do_calc(a):
         if a.project:
             pid = master.named(db, "project", a.project, active=False)["id"]
             rows += [{"物品": g["item"]["code"], "数量": base.q(g["需求"])} for g in buying.gaps(db, pid)]
-        return pricing.estimate(db, rows, a.source, a.factor, a.install)
+        return pricing.estimate(db, rows, a.source, a.factor, a.install, a.rounding)
 
     db = D.read()
     try:
@@ -718,6 +719,7 @@ def do_calc(a):
         path = Path(a.doc).expanduser()
         if path.suffix.lower() != ".json":
             raise StockError("--doc 的文件要以 .json 结尾")
+        pricing.check_doc(got)
         path.parent.mkdir(parents=True, exist_ok=True)
         try:
             with open(path, "x", encoding="utf-8") as f:
@@ -728,9 +730,11 @@ def do_calc(a):
     if a.json:
         dump(got)
     else:
-        print(details({k: v for k, v in got.items() if k not in ("底价单数据", "完整")}))
+        print(details({k: v for k, v in got.items() if k not in ("底价单数据", "底价单差异", "完整", "提醒")}))
+        for t in got["提醒"]:
+            print(f"! {t}")
         if got["价格未知"]:
-            print(f"! {'、'.join(got['价格未知'])} 没有价格，合计不含它们")
+            print(f"! {'、'.join(got['价格未知'])} 没有价格，没有完整合计")
     return DONE if got["完整"] else PENDING
 
 

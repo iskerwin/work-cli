@@ -114,8 +114,8 @@ def suppliers(db: Db) -> list[dict]:
         ss = [buying.state(db, p["id"]) for p in db.all("SELECT p.id FROM po p JOIN doc d ON d.id=p.id WHERE p.supplier_id=? AND d.status='有效' AND p.state<>'计划'", x["id"])]
         known = [s for s in ss if s["应付"] is not None]
         left = sum(money.balance(db, p["id"]) for p in db.all("SELECT p.id FROM pay p JOIN doc d ON d.id=p.id WHERE p.supplier_id=? AND p.amount>0 AND d.status='有效'", x["id"]))
-        out.append({"名称": x["name"], "联系人": x["contact"], "电话": x["phone"], "结算": x["terms"] + (f" {x['days']} 天" if x["days"] else ""), "供货": x["supplies"], "采购": m(sum(s["应付"] for s in known)),
-                    "未付": m(sum(s["未付"] for s in known if s["未付"] > 0)), "待退": m(-sum(s["未付"] for s in known if s["未付"] < 0)), "未开票": m(sum(s["未开票"] for s in known)), "预付余额": m(left),
+        out.append({"名称": x["name"], "联系人": x["contact"], "电话": x["phone"], "结算": x["terms"] + (f" {x['days']} 天" if x["days"] else ""), "供货": x["supplies"], "采购": base.partial(sum(s["应付"] for s in known), len(ss) - len(known)),
+                    "未付": base.partial(sum(s["未付"] for s in known if s["未付"] > 0), len(ss) - len(known)), "待退": m(-sum(s["未付"] for s in known if s["未付"] < 0)), "未开票": base.partial(sum(s["未开票"] for s in known), len(ss) - len(known)), "预付余额": m(left),
                     "未定价": len(ss) - len(known) or "", "状态": x["status"]})
     return out
 
@@ -137,13 +137,14 @@ def statement(db: Db, f: dict) -> list[dict]:
     rows.sort(key=lambda x: (x[0], x[1]))
     since, until = base.day(f.get("since")), base.day(f.get("until"))
     total, out = sum(x[3] or 0 for x in rows if since and x[0] < since), []
+    short = any(x[3] is None for x in rows if since and x[0] < since)  # 有未定价的采购之后，余额都不完整
     if since:
-        out.append({"日期": since, "单号": "", "类型": "期初余额", "应付增加": "", "应付减少": "", "余额": m(total), "说明": ""})
+        out.append({"日期": since, "单号": "", "类型": "期初余额", "应付增加": "", "应付减少": "", "余额": base.partial(total, short), "说明": ""})
     for d, no, kind, v, note in rows:
         if (since and d < since) or (until and d > until):
             continue
-        total += v or 0
-        out.append({"日期": d, "单号": no, "类型": kind, "应付增加": "未知" if v is None else m(v) if v >= 0 else "", "应付减少": m(-v) if v is not None and v < 0 else "", "余额": m(total), "说明": note})
+        total, short = total + (v or 0), short or v is None
+        out.append({"日期": d, "单号": no, "类型": kind, "应付增加": "未知" if v is None else m(v) if v >= 0 else "", "应付减少": m(-v) if v is not None and v < 0 else "", "余额": base.partial(total, short), "说明": note})
     return out
 
 
@@ -173,7 +174,7 @@ def project_rows(db: Db, f: dict) -> list[dict]:
             _, value, unknown = pricing.project_cost(db, pj["id"])
             extra = sum(x["amount"] for x in fees(db, pj["id"]))
             if value or unknown or extra:
-                out.append({"项目": pj["name"], "物料成本": m(value), "单独费用": m(extra), "合计": m(value + extra), "价格未知项": db.val(
+                out.append({"项目": pj["name"], "物料成本": base.partial(value, unknown), "单独费用": m(extra), "合计": base.partial(value + extra, unknown), "价格未知项": db.val(
                     "SELECT count(DISTINCT m.item_id) FROM move m JOIN doc d ON d.id=m.doc_id JOIN batch b ON b.id=m.batch_id WHERE m.project_id=? AND b.value IS NULL AND d.status='有效' AND d.reverses IS NULL", pj["id"]) if unknown else ""})
         return out
     pj = master.named(db, "project", f["project"], active=False)
@@ -185,14 +186,15 @@ def project_rows(db: Db, f: dict) -> list[dict]:
             used, value, unknown = used + took - back, value + (v or 0) - back_value, unknown + (took - back if v is None else 0)
         if used or value:
             owner = db.get("company", x["owner_id"])
-            out.append({"物品": f"{it['code']} {title(it)}", "净领用": q(used), "单位": it["unit"], "成本": m(value) if used != unknown else "未知", "价格未知": q(unknown) if unknown else "", "所有者": owner["name"],
+            out.append({"物品": f"{it['code']} {title(it)}", "净领用": q(used), "单位": it["unit"], "成本": base.partial(value, unknown) if used != unknown else "未知", "价格未知": q(unknown) if unknown else "", "所有者": owner["name"],
                         "说明": "客户提供，不计采购支出" if owner["kind"] == "客户" else ""})
             total += value
     for x in fees(db, pj["id"]):
         out.append({"物品": f"费用：{x['name']}", "净领用": "", "单位": "", "成本": m(x["amount"]), "价格未知": "", "所有者": "", "说明": x["no"]})
         total += x["amount"]
     if out:
-        out.append({"物品": "合计", "净领用": "", "单位": "", "成本": m(total), "价格未知": "有" if any(x["价格未知"] for x in out) else "", "所有者": "", "说明": ""})
+        short = any(x["价格未知"] for x in out)
+        out.append({"物品": "合计", "净领用": "", "单位": "", "成本": base.partial(total, short), "价格未知": "有" if short else "", "所有者": "", "说明": ""})
     return out
 
 
@@ -239,7 +241,7 @@ def between(db: Db, f: dict) -> list[dict]:
         s[1] += v is None and took > back
     for (a, b), (v, unknown) in sums.items():
         if v or unknown:
-            out.append({"类型": "使用物料", "出方": db.get("company", a)["name"], "受益方": db.get("company", b)["name"], "金额": m(v), "价格未知": unknown or ""})
+            out.append({"类型": "使用物料", "出方": db.get("company", a)["name"], "受益方": db.get("company", b)["name"], "金额": base.partial(v, unknown), "价格未知": unknown or ""})
     return out
 
 

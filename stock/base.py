@@ -137,6 +137,11 @@ def m(v: int | None) -> str:
     return "未知" if v is None else _show(v, MONEY, 2)
 
 
+def partial(v: int, unknown) -> str:
+    """合计：里面有未知的就不是完整合计，写明只是已知部分。"""
+    return f"未知（已知部分 {m(v)}）" if unknown else m(v)
+
+
 def p(v: int | None) -> str:
     return "未知" if v is None else _show(v, PRICE, 2)
 

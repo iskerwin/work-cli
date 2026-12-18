@@ -11,7 +11,8 @@ from .master import title
 
 BASIS = {"含税": "都换成含税单价比较（默认）", "不含税": "都换成不含税单价比较，税率未知的不参与"}
 SOURCE = {"库存价": "在库的平均成本", "最近价": "最近一次有效的含税进价（默认）", "最低价": "历史最低含税进价", "参考价": "物品资料里的参考价"}
-INSTALL = {"不计": "不算安装费（默认）", "比例": "按材料报价的百分比（如 比例=15%）", "单位": "按每个单位多少元（如 单位=50）", "固定": "整单一笔（如 固定=3000）"}
+INSTALL = {"不计": "不算安装费（默认）", "比例": "按材料报价的百分比（如 比例=15%）", "单位": "按每个单位多少元（如 单位=50/台，几种单位用分号隔开）", "固定": "整单一笔（如 固定=3000）"}
+ROUNDING = {"分": "单价保留 4 位小数，行合计四舍五入到分（默认）", "元": "报价单价先取整到元（与 doc 底价单一致，列出差额）"}
 
 
 def history(db: Db, item: int) -> list[dict]:
@@ -110,42 +111,130 @@ def estimate_factor(text: str) -> int:
     return int(v * 10000)
 
 
-def estimate(db: Db, lines: list[dict], source: str = "最近价", factor: str = "", install: str = "不计") -> dict:
-    """内部成本和报价测算：报价 = 成本 × 系数（默认 1.15）。逐行可另写单价和系数；安装费单独一行。结果含 doc 底价单的数据。"""
+def doc_price(per: int, k: int) -> int:
+    """doc 底价单的报价单价：=ROUND(进价×系数,0)，强制整元。"""
+    return div(per * k, 10000 * base.PRICE) * base.PRICE
+
+
+def install_fee(how: str, rows: list[tuple[str, int]], sale: int | None) -> tuple[int | None, str]:
+    """安装费 → （金额，算法说明）。按单位算时只累加同一种单位：有几种单位就必须写明算哪种，如 单位=50/台;2/米。"""
+    way, _, v = (how or "不计").partition("=")
+    if way not in INSTALL or (way != "不计") != bool(v.strip()):
+        raise StockError(f"安装费「{how}」不对，写成 不计、比例=15%、单位=50/台 或 固定=3000")
+    if way == "不计":
+        return 0, "不计"
+    if way == "固定":
+        fee = base.money(v, "安装费")
+        if fee < 0:
+            raise StockError("安装费不能是负数")
+        return fee, "整单一笔"
+    if way == "比例":
+        return None if sale is None else div(sale * base.rate(v, "安装费比例"), 10000), f"材料报价 × {base.r(base.rate(v))}"
+    sums: dict[str, int] = {}
+    for unit, n in rows:
+        sums[unit] = sums.get(unit, 0) + n
+    total, why, seen = 0, [], set()
+    for part in v.replace("；", ";").split(";"):
+        money, slash, unit = (x.strip() for x in part.partition("/"))
+        if not slash:
+            if len(sums) > 1:
+                raise StockError(f"明细有几种单位（{'、'.join(sums)}），不能加在一起算安装费；写明算哪种，如 单位={money or 50}/{next(iter(sums))}，几种用分号隔开")
+            unit = next(iter(sums))
+        if unit not in sums:
+            raise StockError(f"明细里没有单位「{unit}」，有：{'、'.join(sums)}")
+        if unit in seen:
+            raise StockError(f"安装费的「{unit}」写了两次")
+        per = base.price(money, "安装费")
+        if per is None or per < 0:
+            raise StockError(f"安装费「{part}」要写成 金额/单位，如 50/台")
+        seen.add(unit)
+        total += base.amount(sums[unit], per)
+        why.append(f"{base.q(sums[unit])} {unit} × {p(per)}")
+    if left := [u for u in sums if u not in seen]:
+        why.append(f"{'、'.join(left)} 不计")
+    return total, "；".join(why)
+
+
+def estimate(db: Db, lines: list[dict], source: str = "最近价", factor: str = "", install: str = "不计", rounding: str = "分") -> dict:
+    """内部成本和报价测算：报价 = 数量 × 成本 × 系数（默认 1.15），只在行合计四舍五入到分，单价不先取整。
+
+    rounding=元 时单价先取整到元（和 doc 底价单的算法一致），并列出和精确值差多少。有未知成本时合计就是未知。"""
     common = estimate_factor(factor or db.setting("报价系数", "1.15"))
-    rows, cost, sale, unknown, units = [], 0, 0, [], 0
+    if rounding not in ROUNDING:
+        raise StockError(f"取整「{rounding}」不对，可用：{'、'.join(ROUNDING)}")
     if not lines:
         raise StockError("要写测算内容：--line 物品=…,数量=…，或 --project 用项目的物料需求")
+    rows, detail, gaps, notes = [], [], [], []
+    cost = sale = exact = in_doc = 0
+    unknown: list[str] = []
+
+    def compare(what: str, ours: int, theirs: int, zero: bool) -> None:
+        if ours != theirs or zero:
+            gaps.append({"名称": what, "精确报价": base.m(ours), "整元报价": base.m(theirs), "差额": base.m(theirs - ours), "变成零": zero})
+
     for x in lines:
         it = master.item(db, x.get("物品", ""), active=False)
         qty, *_ = master.quantity(db, it, x.get("数量", ""))
         per, tax, why = (base.price(x["单价"]), None, "手工填写") if x.get("单价") else cost_of(db, it, source)
+        if per is not None and per < 0:
+            raise StockError(f"{title(it)} 的单价不能是负数")
         tax = base.rate(x["税率"]) if x.get("税率") else tax
         k = estimate_factor(x["系数"]) if x.get("系数") else common
-        units += qty
+        if source == "库存价" and not x.get("单价") and per is not None and (short := stock_price(db, it["id"])[2]):
+            notes.append(f"{title(it)} 有 {base.q(short)} {it['unit']}库存价格未知，库存价只按已知的算")
+        a = b = quoted = None
         if per is None:
             unknown.append(title(it))
-        a, quoted = base.amount(qty, per), None if per is None else div(per * k, 10000 * base.PRICE) * base.PRICE  # 取整到元，和 doc 底价单一致
-        b = base.amount(qty, quoted)
-        cost, sale = cost + (a or 0), sale + (b or 0)
+        else:
+            a, whole = base.amount(qty, per), doc_price(per, k)
+            fine, rough = div(qty * per * k * base.MONEY, base.QTY * base.PRICE * 10000), base.amount(qty, whole)
+            compare(title(it), fine, rough, whole == 0 and per * k > 0)
+            quoted, b = (whole, rough) if rounding == "元" else (div(per * k, 10000), fine)
+            cost, sale, exact, in_doc = cost + a, sale + b, exact + fine, in_doc + rough
+        detail.append((it["unit"], qty))
         rows.append({"编号": it["code"], "名称": it["name"], "规格型号": " ".join(v for v in (it["brand"], it["model"], it["spec"]) if v), "单位": it["unit"], "数量": base.q(qty),
-                     "成本单价": p(per), "税率": base.r(tax), "成本": base.m(a), "系数": base.q(k // 10) if k % 10 == 0 else str(k / 10000), "报价单价": p(quoted), "报价": base.m(b), "依据": why})
-    how, _, v = (install or "不计").partition("=")
-    if how not in INSTALL or (how != "不计") != bool(v):
-        raise StockError(f"安装费「{install}」不对，写成 不计、比例=15%、单位=50 或 固定=3000")
-    fee = 0 if how == "不计" else div(sale * base.rate(v), 10000) if how == "比例" else base.amount(units, base.price(v)) if how == "单位" else base.money(v)
-    if fee < 0:
-        raise StockError("安装费不能是负数")
+                     "成本单价": p(per), "税率": base.r(tax), "成本": base.m(a), "系数": str(Decimal(k) / 10000), "报价单价": p(quoted), "报价": base.m(b), "依据": why})
+    fee, how = install_fee(install, detail, None if unknown else sale)
+    if fee is not None:
+        whole = div(fee, base.MONEY) * base.MONEY
+        if not (install or "").startswith("比例"):
+            compare("安装调试", fee, whole, whole == 0 and fee > 0)
+            exact, in_doc = exact + fee, in_doc + whole
+        else:  # 比例安装费跟着材料报价走，精确值按精确的材料报价算
+            fine = install_fee(install, detail, exact)[0]
+            compare("安装调试", fine, whole, whole == 0 and fee > 0)
+            exact, in_doc = exact + fine, in_doc + whole
+        fee = whole if rounding == "元" else fee
+    short = len(unknown)
+    out = {"明细": rows, "取整": rounding, "材料成本": base.partial(cost, short), "材料报价": base.partial(sale, short), "安装费": base.m(fee), "安装费方式": install or "不计", "安装费算法": how,
+           "报价合计": base.partial(sale + (fee or 0), short), "价格未知": unknown, "完整": not short, "提醒": notes}
+    if rounding == "元":
+        out |= {"精确合计": base.partial(exact, short), "取整差额": base.partial(in_doc - exact, short), "取整影响": gaps}
+    return out | {"底价单差异": {"本次合计": base.partial(sale + (fee or 0), short), "底价单合计": base.partial(in_doc, short), "差额": base.partial(in_doc - sale - (fee or 0), short), "明细": gaps},
+                  "底价单数据": doc_values(rows, fee, how)}
 
-    def num(text):
-        return "" if text == "未知" else float(text)
 
-    doc = {"标题": "底价单", "分项": [{"名称": "设备、材料", "销项税率": 0.13, "明细": [
+def doc_values(rows: list[dict], fee: int | None, how: str) -> dict:
+    num = lambda text: "" if text == "未知" else float(text)
+    out = {"标题": "底价单", "分项": [{"名称": "设备、材料", "销项税率": 0.13, "明细": [
         [r["名称"], r["规格型号"], r["单位"], num(r["数量"]), num(r["成本单价"]), "" if r["税率"] == "未知" else float(r["税率"][:-1]) / 100, float(r["系数"]), "" if r["成本单价"] != "未知" else "进价未知"] for r in rows]}]}
     if fee:
-        doc["分项"].append({"名称": "安装、调试", "销项税率": 0.09, "明细": [["安装调试", how, "项", 1, fee / 100, "", 1, "按测算的安装费，内部成本请另填"]]})
-    return {"明细": rows, "材料成本": base.m(cost), "材料报价": base.m(sale), "安装费": base.m(fee), "安装费方式": install or "不计", "报价合计": base.m(sale + fee),
-            "价格未知": unknown, "完整": not unknown, "底价单数据": doc}
+        out["分项"].append({"名称": "安装、调试", "销项税率": 0.09, "明细": [["安装调试", how, "项", 1, fee / 100, "", 1, "按测算的安装费，内部成本请另填"]]})
+    return out
+
+
+def check_doc(got: dict) -> None:
+    """导出给 doc 前核对：底价单会把单价强制取整到元，和这次测算不一样就不导出，不让它悄悄报错价。"""
+    if not got["完整"]:
+        raise StockError(f"{'、'.join(got['价格未知'])} 没有价格，合计不完整，没有导出底价单数据；先补价格，或在 --line 里写 单价=")
+    gaps = got["底价单差异"]["明细"]
+    each = "；".join(f"{x['名称']} {x['精确报价']} → {x['整元报价']}" for x in gaps[:8]) + (f"；等 {len(gaps)} 项" if len(gaps) > 8 else "")
+    if any(x["变成零"] for x in gaps):
+        raise StockError(f"没有导出：doc 底价单把报价单价取整到元，这些会变成 0：{'、'.join(x['名称'] for x in gaps if x['变成零'])}（{each}）；"
+                         "低价物料请换成更大的单位（如 箱、百个）测算，或不用底价单模板")
+    if gaps and got["取整"] != "元":
+        raise StockError(f"没有导出：doc 底价单把报价单价取整到元，合计会从 {got['底价单差异']['本次合计']} 变成 {got['底价单差异']['底价单合计']}（{each}）；"
+                         "接受整元单价时加 --rounding 元，测算和底价单就一致")
 
 
 def budget(db: Db, project: str) -> list[dict]:
@@ -160,7 +249,7 @@ def budget(db: Db, project: str) -> list[dict]:
         used, real, unknown = project_cost(db, pj["id"], i)
         if not needs and not used and not real and not unknown:
             continue
-        out.append({"物品": f"{it['code']} {title(it)}", "需求": base.q(sum(n["qty"] for n in needs)), "预算": base.m(plan) if needs else "无预算", "实际领用": base.q(used), "实际成本": base.m(real),
+        out.append({"物品": f"{it['code']} {title(it)}", "需求": base.q(sum(n["qty"] for n in needs)), "预算": base.m(plan) if needs else "无预算", "实际领用": base.q(used), "实际成本": base.partial(real, unknown),
                     "差额": base.m(real - plan) if plan is not None and not unknown else "未知", "价格未知": base.q(unknown)})
     return out
 

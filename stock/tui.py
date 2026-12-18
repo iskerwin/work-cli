@@ -336,7 +336,9 @@ def calc() -> list[str]:
     out = ["price", "calc", *(opt("--project", pj) if pj else in_lines(stock=False))]
     out += [f"--source={word('成本来源', pricing.SOURCE)}", f"--factor={ask('报价系数', default=query(lambda db: db.setting('报价系数', '1.15')))}"]
     how = word("安装费", pricing.INSTALL)
-    return out + ([f"--install={how}={ask('安装费数值（比例写 15%）')}"] if how != "不计" else [])
+    out += [f"--install={how}={ask('安装费数值（比例写 15%，按单位写 50/台）')}"] if how != "不计" else []
+    out += [f"--rounding={word('报价取整', pricing.ROUNDING)}"]
+    return out + opt("--doc", ask("导出底价单数据到（.json，空为只看）", True))
 
 
 def alive_loan(db, x) -> bool:

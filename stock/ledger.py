@@ -379,8 +379,8 @@ def spend(db: Db, kind: str, lines: list[dict], project: str = "", user: str = "
                    f"  {s['location']}  成本 {base.m(v)}{rest}")
             if use and use["id"] != s["owner_id"]:
                 db.warn(f"跨公司使用：{s['owner']} 的 {title(it)} 给 {use['name']} 用，所有权没有自动变更")
-    db.say(f"成本合计 {base.m(total)}" + (f"，另有 {unknown} 项价格未知" if unknown else ""))
-    db.data["成本"] = base.m(total)
+    db.say(f"成本合计 {base.partial(total, unknown)}" + (f"，{unknown} 项价格未知" if unknown else ""))
+    db.data["成本"] = base.partial(total, unknown)
     guard(db)
     return doc
 
