@@ -91,8 +91,9 @@ HEAD_FILL = PatternFill('solid', fgColor='DDEBF7')
 def where(project: Path) -> list[Path]:
     """项目里的有效清单：项目根目录、采购与设备/，再往下找；排除旧版本、历史版本、备份和演练副本。"""
     found = []
-    for p in (project / NAME, project / '采购与设备' / NAME, *sorted(project.rglob(NAME))):
-        if p.is_file() and not paths.skipped(p.relative_to(project)) and p not in found:
+    pattern = f'{Path(NAME).stem}*.xlsx'  # 也认「项目设备清单_副本.xlsx」这类改过名的，免得两份各改各的
+    for p in (project / NAME, project / '采购与设备' / NAME, *sorted(project.rglob(pattern))):
+        if p.is_file() and not p.name.startswith('~$') and not paths.skipped(p.relative_to(project)) and p not in found:
             found.append(p)
     return found
 

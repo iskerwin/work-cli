@@ -258,16 +258,26 @@ def conflicts(op: dict) -> list[str]:
            if o["time"] > op["time"] and undoable(o) and any(a == b for a in mine for b in _paths(o))]
     if out:
         return out
-    for s in op["steps"]:
+    # 倒着推演撤销：同一次操作里后面的步骤先退回，所以按退回到那一步时的样子核对（如先把新文件退掉，原位置才空出来）
+    state: dict[str, str | None] = {}
+
+    def now(p: str) -> str | None:
+        return state[p] if p in state else (file_hash(Path(p)) if _exists(Path(p)) else None)
+
+    for s in reversed(op["steps"]):
         if s["kind"] not in ("write", "copy", "move"):
             continue
-        at = Path(s["path"])
-        if not _exists(at):
+        at = s["path"]
+        if now(at) is None:
             out.append(f"{at} 不在了")
-        elif file_hash(at) != s["after"]:
+        elif now(at) != s["after"]:
             out.append(f"{at} 之后被改过（可能在 Excel 里手改了），先核对再处理")
-        if s["kind"] == "move" and _exists(Path(s["source"])):
-            out.append(f"原位置 {s['source']} 已经有别的文件")
+        if s["kind"] == "move":
+            if now(s["source"]) is not None:
+                out.append(f"原位置 {s['source']} 已经有别的文件")
+            state[s["source"]], state[at] = s["after"], None
+        else:
+            state[at] = s["before"] if s["kind"] == "write" else None
     return out
 
 
