@@ -51,13 +51,13 @@ def _fuse() -> None:
         raise DeviceError('测试中禁止调用真实读图渠道：请设置 DEVICE_VISION_CMD 指向模拟服务')
 
 
-def _call(channel: str, prompt: str, images: list[Path], tmp: Path) -> dict:
+def _call(channel: str, prompt: str, images: list[Path], tmp: Path, names: list[str]) -> dict:
     _fuse()
     schema = tmp / 'schema.json'
     schema.write_text(json.dumps(SCHEMA, ensure_ascii=False), encoding='utf-8')
     custom = os.environ.get('DEVICE_VISION_CMD')
     if custom:
-        payload = json.dumps({'channel': channel, 'prompt': prompt, 'schema': SCHEMA, 'images': [str(p) for p in images]},
+        payload = json.dumps({'channel': channel, 'prompt': prompt, 'schema': SCHEMA, 'images': [str(p) for p in images], 'names': names},
                              ensure_ascii=False)
         done = subprocess.run(shlex.split(custom), input=payload, capture_output=True, text=True, check=False, timeout=600)
         out = done.stdout
@@ -102,7 +102,7 @@ def read(files: list[Path], channel: str, options: dict, progress=print) -> list
                 target = folder / f'{start + i:04d}.jpg'
                 target.write_bytes(photos.jpeg(p))
                 shrunk.append(target)
-            answer = _call(channel, prompt, shrunk, folder)
+            answer = _call(channel, prompt, shrunk, folder, [p.name for p in batch])
             for fact in answer.get('photos', []):
                 index = start + int(fact.get('index', -1))  # 每批照片从 0 编号
                 if start <= index < start + len(batch):

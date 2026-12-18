@@ -78,6 +78,7 @@ CHOICES = {'系统': SYSTEMS, **STATES, '来源': SOURCES, '角色': ROLES, '确
 OLD_RUN = {'在用': '在用', '停用': '停用', '维修': '维修中', '报废': '已报废'}
 OLD_PLATFORM = {'已入库': '已入库', '无需入库': '无需入库', '入库失败': '入库失败', '待入库': '待入库'}
 SECRET = re.compile(r'密码|口令|password|passwd|secret|token|私钥', re.I)
+SECRET_VALUE = re.compile(rf'(?:{SECRET.pattern})\s*[=:：]\s*\S', re.I)  # 写出了密码本身，而不是凭据引用
 HEAD_FILL = PatternFill('solid', fgColor='DDEBF7')
 
 
@@ -244,7 +245,7 @@ class ListBook:
                 if key and key in (d.get('旧识别键') or '').split('；'):
                     hits.setdefault(d['设备编号'], []).append('旧识别键')
         if len(hits) > 1:
-            return None, [f'标识指向不同设备：' + '；'.join(f'{k}（{"、".join(v)}）' for k, v in hits.items())]
+            return None, [f'标识指向不同设备，没有合并：' + '；'.join(f'{k}（{"、".join(v)}）' for k, v in hits.items())]
         if not hits:
             return None, []
         ident = next(iter(hits))
@@ -278,7 +279,7 @@ class ListBook:
 
     def set(self, sheet: str, key_value: str, field: str, value, quiet: bool = False) -> bool:
         """改一格；没有这一行（按需的表）时新加一行。返回是否改了。"""
-        if SECRET.search(field) or (field not in ('凭据引用',) and isinstance(value, str) and SECRET.search(value) and '=' in value):
+        if SECRET.search(field) or (isinstance(value, str) and SECRET_VALUE.search(value)):
             raise DeviceError('密码和配置正文不进清单；原件放 vault，这里只填「凭据引用」（如 vault 里的文件名）')
         value = xl.text(value)
         t = self.table(sheet)

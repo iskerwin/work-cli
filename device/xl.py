@@ -63,7 +63,7 @@ MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
 REL = 'http://schemas.openxmlformats.org/package/2006/relationships'
 TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types'
 METADATA = 'xl/metadata.xml'
-ICCID = re.compile(r'8986[0-9A-F]{16}')
+ICCID = re.compile(r'89\d{2}[0-9A-Z]{15,16}')  # 19 或 20 位；国内卡号里可能有字母
 
 DEVICE_KEY_HELP = '有 IMEI 时直接填 IMEI，否则填 "序列号 xxx"，两者都没有时填 "资产 xxx"（含空格，整项加引号）；新清单也可填设备编号'
 

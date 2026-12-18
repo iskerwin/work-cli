@@ -605,7 +605,7 @@ def check_book(book: lb.ListBook) -> list[str]:
     if waiting:
         out.append(f'{waiting} 条照片关联待消歧，要人工指定设备')
     for n in book.rows(lb.NETWORK):
-        if any(lb.SECRET.search(k) for k in n) or any(lb.SECRET.search(v or '') and '=' in (v or '') for k, v in n.items() if k != '凭据引用'):
+        if any(lb.SECRET_VALUE.search(v or '') for v in n.values()):
             out.append(f'网络信息 {n.get("设备编号")}：疑似写了密码，原件放 vault，这里只留凭据引用')
     hand = Counter(m.get('交接记录编号') for m in book.rows(lb.MATERIAL) if m.get('交接记录编号'))
     out += [f'交接记录 {k} 登记了 {n} 次（重复领用或退回）' for k, n in hand.items() if n > 1]

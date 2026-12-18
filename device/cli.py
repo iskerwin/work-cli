@@ -147,7 +147,7 @@ def parser() -> Parser:
     c.add_argument('--set', action='append', metavar='字段=值', help='填写字段（可重复）').fields = FIELD
     use(c)
     c = cmd('edit', write)
-    c.add_argument('目录', help='照片目录（改安装批次）或项目目录（改项目清单）')
+    c.add_argument('目录', type=Path, help='照片目录（改安装批次）或项目目录（改项目清单）')
     c.words('--in', dest='target', words=TARGET, metavar='对象', help='指定改安装批次还是项目清单（默认按目录判断）')
     c.add_argument('--device', action='append', metavar='设备编号', help='指定要修改的设备（可重复，默认整批或全部，先列出影响范围）')
     c.add_argument('--set', action='append', metavar='字段=值', help='设置字段（可重复，值留空为清除）').fields = FIELD
@@ -162,7 +162,7 @@ def parser() -> Parser:
     c.add_argument('--note', metavar='说明', help='写进变更记录的说明')
     use(c)
     c = cmd('scan', write, run=lambda a: batchflow.records_flow(a))
-    c.add_argument('目录', help='照片目录或项目目录（只读本层照片，原照片不动）')
+    c.add_argument('目录', type=Path, help='照片目录或项目目录（只读本层照片，原照片不动）')
     c.add_argument('--project', type=Path, metavar='项目目录', help='外部照片目录所属的项目')
     c.add_argument('--batch-name', metavar='批次名', help='指定安装批次名称（默认项目内相对路径）')
     c.add_argument('--project-name', metavar='平台项目', help='指定平台里的所属项目（设备侧）')
