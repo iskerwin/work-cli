@@ -187,8 +187,9 @@ def test_describe_for_can(sh):
     assert "--describe" in sh("-h")
     for t in map(json.loads, sh("--describe").splitlines()):
         assert {"group", "task", "how", "run"} <= set(t)
-        words = [w for w in t["run"].split() if not w.startswith(("<", "-"))][1:]
-        assert not words or any(p.startswith("stock " + " ".join(words[:2])) or p == "stock " + words[0] for p, *_ in NODES), t
+        # can 截到第一个参数占位符，固定选项可以附在命令后，位置参数不能当成子命令。
+        path = re.split(r"\s+[<\[]", t["run"], maxsplit=1)[0].partition(" -")[0]
+        assert path in {p for p, *_ in NODES}, t
         for flag in re.findall(r"--[a-z-]+", t["run"]):
             assert flag in next(q for p, _, q in reversed(NODES) if t["run"].startswith(p)).format_help(), t
     tree = json.loads(sh("--describe-commands"))

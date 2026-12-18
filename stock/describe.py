@@ -17,7 +17,7 @@ TASKS = [
     ("盘点库存并登记差异", "stock inventory count <盘点表.xlsx> --export", ["盘库", "盘点表", "差异"], "填好后 stock inventory count <盘点表.xlsx>"),
     ("登记供应商付款，合并付或分期付", "stock settle pay <金额> --order <采购单>", ["付款", "定金", "尾款", "预付款", "月结"], ""),
     ("登记供应商发票并关联采购单", "stock settle invoice <发票号> <金额> --order <采购单>", ["进项发票", "开票", "合并开票"], ""),
-    ("核对供应商对账单", "stock report 对账 --supplier <供应商>", ["对账", "欠款", "未付"], "导出加 --export 对账.xlsx"),
+    ("核对供应商对账单", "stock report <内容> --supplier <供应商>", ["对账", "欠款", "未付"], "内容选「对账」，导出加 --export 对账.xlsx"),
     ("比较供应商价格", "stock price compare <物品>", ["比价", "历史最低", "进价"], ""),
     ("测算内部成本和报价", "stock price calc --project <项目>", ["成本", "底价", "报价系数", "1.15"], "导出给 doc：--doc <底价.json>"),
     ("识别送货单、发票和付款截图", "stock scan add <文件>", ["扫描", "OCR", "送货单", "回单"], "核对后 stock scan confirm <识别单>"),
