@@ -15,15 +15,79 @@ from . import DeviceError, index, ui
 
 SCRIPT = Path(__file__).with_name('tui.zsh')
 VIEWS = list(index.VIEWS)
-# 对一台设备能做的事 → (说明, 要问的输入)
+
+
+def _sets(*pairs):
+    return [x for k, v in pairs if v for x in ('--set', f'{k}={v}')]
+
+
+# 问题：(说明, 类型, 取值表)。类型 text 必填、opt 可空、project 选项目、pick 选固定词、sure 确认才继续
+P = ('项目', 'project', None)
+# 对一台设备能做的事 → (说明, 要问的, 生成 device 参数)；k 是项目目录，i 是设备编号
 DEVICE_ACTS = {
-    'show': ('查看详情、照片和履历', []), 'install': ('安装到位置或点位', ['安装位置']), 'move': ('移机到新位置', ['安装位置']),
-    'remove': ('拆除', []), 'repair': ('报维修', ['说明']), 'restore': ('修好恢复在用', []), 'send': ('送修', ['说明']),
-    'replace': ('更换成已登记的设备', ['新设备编号']), 'warranty': ('记一条质保', ['说明']), 'scrap': ('报废', ['说明']),
-    'edit': ('修改字段', ['字段=值']), 'accept': ('登记验收日期（确已签收）', ['验收日期 YYYY-MM-DD']),
+    'show': ('查看详情、照片和履历', [], lambda x, k, i: ['show', i, '--project', k]),
+    'install': ('安装到位置或点位', [('安装位置', 'opt', None), ('点位编号', 'opt', None)],
+                lambda x, k, i: ['install', k, i, '安装', *(['--location', x['安装位置']] if x['安装位置'] else []),
+                                 *(['--point', x['点位编号']] if x['点位编号'] else [])]),
+    'move': ('移机到新位置或点位', [('安装位置', 'opt', None), ('点位编号', 'opt', None)],
+             lambda x, k, i: ['install', k, i, '移机', *(['--location', x['安装位置']] if x['安装位置'] else []),
+                              *(['--point', x['点位编号']] if x['点位编号'] else [])]),
+    'remove': ('拆除', [('说明', 'opt', None)], lambda x, k, i: ['install', k, i, '拆除', *(['--note', x['说明']] if x['说明'] else [])]),
+    'service': ('维修、恢复、送修、回收、质保、报废', [('动作', 'pick', None),
+                                                   ('说明', 'opt', None)],
+                lambda x, k, i: ['service', k, i, x['动作'], *(['--note', x['说明']] if x['说明'] else [])]),
+    'replace': ('更换（新设备已登记写编号，未登记写 IMEI码=…）', [('新设备', 'text', None)],
+                lambda x, k, i: ['service', k, i, '更换', *(['--set', x['新设备']] if '=' in x['新设备'] else ['--replacement', x['新设备']])]),
+    'edit': ('修改字段', [('字段=值', 'text', None)], lambda x, k, i: ['edit', k, '--in', '清单', '--device', i, '--set', x['字段=值']]),
+    'point': ('关联到点位', [('点位编号', 'text', None)], lambda x, k, i: ['point', k, 'link', x['点位编号'], '--device', i]),
+    'photo': ('关联照片（人工确认）', [('照片（项目内相对路径）', 'text', None), ('角色', 'pick', None)],
+              lambda x, k, i: ['edit', k, '--in', '清单', '--photo', x['照片（项目内相对路径）'], '--link', i, '--role', x['角色']]),
+    'signed': ('登记验收日期（确已签收）', [('验收日期 YYYY-MM-DD', 'text', None)],
+               lambda x, k, i: ['accept', k, '--device', i, '--confirm-date', x['验收日期 YYYY-MM-DD']]),
+    'save-config': ('登记一版加密配置备份（只记引用）', [('文件引用（vault:名称 或加密文件路径）', 'text', None), ('加密方式', 'pick', None)],
+               lambda x, k, i: ['backup', k, 'config', i, '--file', x['文件引用（vault:名称 或加密文件路径）'], '--encryption', x['加密方式']]),
+    'access': ('登记管理协议、账号和凭据引用', [('管理协议', 'pick', None), ('管理账号', 'opt', None), ('凭据引用 vault:名称', 'opt', None)],
+               lambda x, k, i: ['backup', k, 'access', i, '--protocol', x['管理协议'], *(['--account', x['管理账号']] if x['管理账号'] else []),
+                                *(['--credential', x['凭据引用 vault:名称']] if x['凭据引用 vault:名称'] else [])]),
+    'versions': ('查看配置备份和管理方式', [], lambda x, k, i: ['backup', k, 'versions', i]),
 }
-GLOBAL_ACTS = {'scan': ('识别照片目录', ['照片目录']), 'check': ('检查清单和冲突', []), 'adopt': ('看看哪些项目待接管', []),
-               'history': ('操作历史', []), 'undo': ('撤销最近一次操作（先检查后续改动）', [])}
+GLOBAL_ACTS = {
+    'new-device': ('新建设备（逐台，生成永久编号）', [P, ('系统', 'pick', None), ('设备类型', 'text', None),
+                                                  ('标识（如 IMEI码=… 或 设备序列号=…，可空）', 'opt', None), ('安装位置', 'opt', None)],
+                   lambda x, k, i: ['add', x['项目'], *_sets(('系统', x['系统']), ('设备类型', x['设备类型']), ('安装位置', x['安装位置'])),
+                                    *(['--set', x['标识（如 IMEI码=… 或 设备序列号=…，可空）']] if x['标识（如 IMEI码=… 或 设备序列号=…，可空）'] else [])]),
+    'new-bulk': ('新建批量设备（按数量）', [P, ('设备类型', 'text', None), ('数量', 'text', None), ('安装位置', 'opt', None)],
+                 lambda x, k, i: ['add', x['项目'], '--kind', '批量', *_sets(('设备类型', x['设备类型']), ('数量', x['数量']), ('安装位置', x['安装位置']))]),
+    'new-material': ('登记材料', [P, ('名称', 'text', None), ('数量', 'text', None), ('交接记录编号', 'opt', None)],
+                     lambda x, k, i: ['add', x['项目'], '--kind', '材料', *_sets(('名称', x['名称']), ('数量', x['数量']), ('交接记录编号', x['交接记录编号']))]),
+    'new-point': ('新建点位', [P, ('点位编号（可空，自动生成）', 'opt', None), ('点位名称', 'text', None), ('安装位置', 'opt', None)],
+                  lambda x, k, i: ['point', x['项目'], 'add', *([x['点位编号（可空，自动生成）']] if x['点位编号（可空，自动生成）'] else []),
+                                   *_sets(('点位名称', x['点位名称']), ('安装位置', x['安装位置']))]),
+    'new-contract': ('登记合同项', [P, ('产品名称', 'text', None), ('合同数量', 'text', None)],
+                     lambda x, k, i: ['add', x['项目'], '--kind', '合同', *_sets(('产品名称', x['产品名称']), ('合同数量', x['合同数量']))]),
+    'points': ('列出项目的点位', [P], lambda x, k, i: ['point', x['项目'], 'list']),
+    'scan': ('识别照片目录（发送前确认张数）', [('照片目录', 'text', None)], lambda x, k, i: ['scan', x['照片目录']]),
+    'export': ('生成平台入库表（照片目录或项目）', [('照片目录或项目', 'text', None)], lambda x, k, i: ['platform', 'export', x['照片目录或项目']]),
+    'import': ('回填平台入库结果', [('照片目录或入库表', 'text', None), ('结果', 'pick', {
+        'all': '这份表全部入库成功', 'success': '只写成功的 IMEI', 'failed': '只写失败的 IMEI', 'result': '平台结果表'}), ('IMEI 或结果表（全部成功时留空）', 'opt', None)],
+        lambda x, k, i: ['platform', 'import', x['照片目录或入库表'],
+                         *(['--all-success'] if x['结果'] == 'all' else [f'--{x["结果"]}', x['IMEI 或结果表（全部成功时留空）']])]),
+    'convert': ('消防主机点位表转平台导入表', [('点位表', 'text', None), ('平台模版', 'text', None), ('主机规则', 'pick', None)],
+                lambda x, k, i: ['platform', 'points', x['点位表'], x['平台模版'], '--host', x['主机规则']]),
+    'accept': ('生成验收单', [P, ('验收类型', 'pick', None)], lambda x, k, i: ['accept', x['项目'], '--style', x['验收类型']]),
+    'summary': ('导出设备汇总（不改台账）', [], lambda x, k, i: ['ledger', 'export']),
+    'collect': ('汇总进公司台账下一版', [], lambda x, k, i: ['ledger', 'collect']),
+    'backup': ('备份项目设备清单', [P], lambda x, k, i: ['backup', x['项目']]),
+    'backups': ('查看配置备份引用和管理方式', [P], lambda x, k, i: ['backup', x['项目'], 'versions']),
+    'config': ('查看规则', [('项目（可空为全局）', 'opt', None)], lambda x, k, i: ['config', *([x['项目（可空为全局）']] if x['项目（可空为全局）'] else [])]),
+    'set-config': ('设置规则', [('项目（可空为全局）', 'opt', None), ('键=值', 'text', None)],
+                   lambda x, k, i: ['config', *([x['项目（可空为全局）']] if x['项目（可空为全局）'] else []), '--set', x['键=值']]),
+    'check': ('检查清单和冲突', [], lambda x, k, i: ['check']),
+    'adopt': ('看看哪些项目待接管', [], lambda x, k, i: ['adopt']),
+    'history': ('操作历史', [], lambda x, k, i: ['history']),
+    'undo': ('撤销指定操作（先检查后续改动）', [('历史编号（可空为最近一次）', 'undo', None)],
+             lambda x, k, i: ['undo', *([x['历史编号（可空为最近一次）']] if x['历史编号（可空为最近一次）'] else [])]),
+}
 
 
 def fzf_ready() -> bool:
@@ -82,44 +146,57 @@ def _split(k: str) -> tuple[str, str]:
     return project, ident
 
 
-def argv_for(act: str, k: str, answers: list[str]) -> list[str]:
+def picks(label: str) -> dict[str, str]:
+    from . import cli, listbook as lb
+
+    return {'系统': lb.SYSTEMS, '角色': lb.ROLES, '加密方式': lb.ENCRYPTION, '管理协议': lb.PROTOCOLS,
+            '验收类型': cli.ACCEPT_STYLE, '主机规则': cli.host_words(),
+            '动作': {k: v for k, v in cli.SERVICE_ACTION.items() if k != '更换'}}[label]
+
+
+def argv_for(name: str, k: str, answers: dict) -> list[str]:
     """动作 → device 正式命令的参数。"""
     project, ident = _split(k) if k else ('', '')
-    first = answers[0] if answers else ''
-    table = {
-        'show': ['show', ident, '--project', project],
-        'install': ['install', project, ident, '安装', '--location', first],
-        'move': ['install', project, ident, '移机', '--location', first],
-        'remove': ['install', project, ident, '拆除'],
-        'repair': ['service', project, ident, '维修', '--note', first],
-        'restore': ['service', project, ident, '恢复'],
-        'send': ['service', project, ident, '送修', '--note', first],
-        'replace': ['service', project, ident, '更换', '--replacement', first],
-        'warranty': ['service', project, ident, '质保', '--note', first],
-        'scrap': ['service', project, ident, '报废', '--note', first],
-        'edit': ['edit', project, '--in', '清单', '--device', ident, '--set', first],
-        'accept': ['accept', project, '--device', ident, '--confirm-date', first],
-        'scan': ['scan', first],
-        'check': ['check'], 'adopt': ['adopt'], 'history': ['history'], 'undo': ['undo'],
-    }
-    return [x for x in table[act] if x != ''] if act in ('repair', 'send', 'warranty', 'scrap') else table[act]
+    return (DEVICE_ACTS if k else GLOBAL_ACTS)[name][2](answers, project, ident)
 
 
-def act(name: str, k: str) -> int:
-    from . import cli
+def _project(root: Path) -> str:
+    from . import company as co
 
-    acts = {**DEVICE_ACTS, **GLOBAL_ACTS}
+    found = co.all_projects(root)
+    if found:
+        print('\n'.join(f'  {n}) {p.parent.parent.name}/{p.name}' for n, p in enumerate(found, 1)))
+    got = input('项目（编号、名称或路径）：').strip()
+    if got.isdigit() and 1 <= int(got) <= len(found):
+        return str(found[int(got) - 1])
+    return got
+
+
+def act(name: str, k: str, root: Path | None = None) -> int:
+    from . import cli, journal
+
+    acts = DEVICE_ACTS if k else GLOBAL_ACTS
     if name not in acts:
         raise DeviceError(f'没有这个动作：{name}')
-    answers = []
-    for question in acts[name][1]:
-        answer = input(f'{question}：').strip()
-        if not answer and not question.startswith('说明'):
+    answers: dict[str, str] = {}
+    for label, kind, table in acts[name][1]:
+        if kind == 'project':
+            answer = _project(root or Path(os.environ.get('DEVICE_ROOT', '.')))
+        elif kind == 'pick':
+            table = table or picks(label)
+            answer = ui.choose(label, [f'{w}  {d}' for w, d in table.items()]).split('  ')[0]
+        elif kind == 'undo':
+            for op in journal.operations('')[:10]:
+                print(f'  {op["id"]}  {op["status"]}  {op["title"]}')
+            answer = input(f'{label}：').strip()
+        else:
+            answer = input(f'{label}：').strip()
+        if not answer and kind in ('text', 'project', 'pick'):
             print('没执行')
             return 0
-        answers.append(answer)
+        answers[label] = answer
     argv = argv_for(name, k, answers)
-    print('$ device ' + ' '.join(ui.quote(x) if ' ' in x else x for x in argv))
+    print('$ device ' + ' '.join(ui.quote(x) if (' ' in x or not x) else x for x in argv))
     return cli.main(argv)
 
 
@@ -130,7 +207,7 @@ def helper(argv: list[str]) -> int:
         found = entries(root, _state('view', '全部'))
         print('\n'.join(line(e) for e in found))
         if not found:
-            print('\t（这个视图没有设备；^G 更多：识别照片、接管旧清单）')
+            print('\t（这个视图没有设备；^G 更多：新建设备、材料、批量、点位，识别照片，入库，验收，汇总，撤销）')
     elif what == 'view':
         now = _state('view', '全部')
         step = int(rest[0]) if rest else 1
@@ -145,10 +222,10 @@ def helper(argv: list[str]) -> int:
             return cli.main(['show', ident, '--project', project])
     elif what == 'actions':
         table = DEVICE_ACTS if rest and rest[0] else GLOBAL_ACTS
-        for k, (desc, _) in table.items():
+        for k, (desc, *_) in table.items():
             print(f'{k}\t{ui.pad(desc, 30)}')
     elif what == 'act':
-        return act(rest[0], rest[1] if len(rest) > 1 else '')
+        return act(rest[0], rest[1] if len(rest) > 1 else '', root)
     else:
         raise DeviceError('device _tui rows|view|label|preview|actions|act')
     return 0
@@ -172,14 +249,14 @@ def menu(root: Path) -> int:
             view = ui.choose('视图', VIEWS) or view
             continue
         if pick == 'g':
-            chosen = ui.choose('做什么', [f'{k}  {d}' for k, (d, _) in GLOBAL_ACTS.items()])
+            chosen = ui.choose('做什么', [f'{k}  {d}' for k, (d, *_) in GLOBAL_ACTS.items()])
             if chosen:
-                act(chosen.split()[0], '')
+                act(chosen.split()[0], '', root)
             continue
         if not pick.isdigit() or not 1 <= int(pick) <= min(len(found), 50):
             print('没有这个编号')
             continue
         e = found[int(pick) - 1]
-        chosen = ui.choose(f'{e.id} 做什么', [f'{k}  {d}' for k, (d, _) in DEVICE_ACTS.items()])
+        chosen = ui.choose(f'{e.id} 做什么', [f'{k}  {d}' for k, (d, *_) in DEVICE_ACTS.items()])
         if chosen:
-            act(chosen.split()[0], key(e))
+            act(chosen.split()[0], key(e), root)
