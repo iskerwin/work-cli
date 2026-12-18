@@ -1,0 +1,106 @@
+-- 数量是千分之一基本单位，金额是分，单价是万分之一元，税率是万分之一；NULL 是未知，0 是零
+CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+CREATE TABLE setting(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+
+-- 单据：每次写入一张，不删除；冲销另开一张并把原单标成已冲销
+CREATE TABLE doc(
+  id INTEGER PRIMARY KEY, no TEXT NOT NULL UNIQUE, uid TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, date TEXT NOT NULL,
+  created_at TEXT NOT NULL, operator TEXT NOT NULL, device TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT '有效' CHECK(status IN ('有效','已冲销')), reverses INTEGER REFERENCES doc(id),
+  source_key TEXT, summary TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1) STRICT;
+CREATE UNIQUE INDEX doc_source ON doc(source_key) WHERE status='有效' AND source_key IS NOT NULL;
+CREATE TABLE dep(doc_id INTEGER NOT NULL REFERENCES doc(id), on_id INTEGER NOT NULL REFERENCES doc(id), PRIMARY KEY(doc_id,on_id)) STRICT;
+CREATE TABLE change(id INTEGER PRIMARY KEY, doc_id INTEGER NOT NULL REFERENCES doc(id), tbl TEXT NOT NULL, pk INTEGER NOT NULL,
+  before TEXT, after TEXT NOT NULL) STRICT;
+CREATE INDEX change_row ON change(tbl,pk);
+CREATE TABLE attach(id INTEGER PRIMARY KEY, doc_id INTEGER NOT NULL REFERENCES doc(id), target TEXT NOT NULL, kind TEXT NOT NULL,
+  path TEXT NOT NULL, sha256 TEXT NOT NULL) STRICT;
+
+CREATE TABLE company(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, kind TEXT NOT NULL CHECK(kind IN ('本公司','客户')),
+  note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT '启用', version INTEGER NOT NULL DEFAULT 1) STRICT;
+CREATE TABLE location(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, kind TEXT NOT NULL CHECK(kind IN ('仓库','办公室','个人','现场','在途','借出')),
+  company_id INTEGER REFERENCES company(id), keeper TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '启用', version INTEGER NOT NULL DEFAULT 1) STRICT;
+CREATE TABLE project(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, company_id INTEGER REFERENCES company(id), source TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT '启用', version INTEGER NOT NULL DEFAULT 1) STRICT;
+CREATE TABLE supplier(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, contact TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '',
+  terms TEXT NOT NULL DEFAULT '现款', days INTEGER NOT NULL DEFAULT 0, account TEXT NOT NULL DEFAULT '', supplies TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT '启用', version INTEGER NOT NULL DEFAULT 1) STRICT;
+CREATE TABLE item(id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, category TEXT NOT NULL DEFAULT '', spec TEXT NOT NULL DEFAULT '',
+  brand TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL, tracking TEXT NOT NULL CHECK(tracking IN ('数量','批次','分段','序列号')),
+  costing TEXT NOT NULL CHECK(costing IN ('逐台','批次','加权','原价')), min_qty INTEGER NOT NULL DEFAULT 0 CHECK(min_qty>=0),
+  warranty INTEGER NOT NULL DEFAULT 0, supplier_id INTEGER REFERENCES supplier(id), ref_price INTEGER, note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '启用', version INTEGER NOT NULL DEFAULT 1, UNIQUE(name,spec,brand,model)) STRICT;
+CREATE TABLE barcode(id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, item_id INTEGER NOT NULL REFERENCES item(id)) STRICT;
+CREATE TABLE pack(id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL REFERENCES item(id), name TEXT NOT NULL, factor INTEGER NOT NULL CHECK(factor>0),
+  UNIQUE(item_id,name)) STRICT;
+
+CREATE TABLE po(id INTEGER PRIMARY KEY REFERENCES doc(id), kind TEXT NOT NULL CHECK(kind IN ('正式','快速','历史')), supplier_id INTEGER NOT NULL REFERENCES supplier(id),
+  buyer_id INTEGER NOT NULL REFERENCES company(id), payer_id INTEGER NOT NULL REFERENCES company(id), owner_id INTEGER NOT NULL REFERENCES company(id),
+  state TEXT NOT NULL CHECK(state IN ('计划','已下单','已关闭')), due TEXT, expect TEXT, need_invoice INTEGER NOT NULL DEFAULT 1,
+  version INTEGER NOT NULL DEFAULT 1) STRICT;
+CREATE TABLE po_line(id INTEGER PRIMARY KEY, po_id INTEGER NOT NULL REFERENCES po(id), n INTEGER NOT NULL, item_id INTEGER NOT NULL REFERENCES item(id),
+  qty INTEGER NOT NULL CHECK(qty>0), price INTEGER CHECK(price>=0), tax INTEGER, amount INTEGER CHECK(amount>=0), fee INTEGER NOT NULL DEFAULT 0,
+  version INTEGER NOT NULL DEFAULT 1, UNIQUE(po_id,n)) STRICT;
+CREATE TABLE po_split(id INTEGER PRIMARY KEY, line_id INTEGER NOT NULL REFERENCES po_line(id), project_id INTEGER NOT NULL REFERENCES project(id),
+  qty INTEGER NOT NULL CHECK(qty>0), UNIQUE(line_id,project_id)) STRICT;
+CREATE TABLE po_fee(id INTEGER PRIMARY KEY, po_id INTEGER NOT NULL REFERENCES po(id), name TEXT NOT NULL, amount INTEGER NOT NULL CHECK(amount>0),
+  mode TEXT NOT NULL CHECK(mode IN ('金额','数量','指定','单独')), project_id INTEGER REFERENCES project(id)) STRICT;
+CREATE TABLE po_due(id INTEGER PRIMARY KEY, po_id INTEGER NOT NULL REFERENCES po(id), name TEXT NOT NULL, amount INTEGER NOT NULL CHECK(amount>0), due TEXT NOT NULL) STRICT;
+
+CREATE TABLE batch(id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, doc_id INTEGER NOT NULL REFERENCES doc(id), item_id INTEGER NOT NULL REFERENCES item(id),
+  line_id INTEGER REFERENCES po_line(id), supplier_id INTEGER REFERENCES supplier(id), lot TEXT NOT NULL DEFAULT '', source TEXT NOT NULL,
+  qty INTEGER NOT NULL CHECK(qty>0), value INTEGER CHECK(value>=0), estimated INTEGER NOT NULL DEFAULT 0, pack TEXT NOT NULL DEFAULT '', factor INTEGER,
+  date TEXT NOT NULL, warranty_until TEXT, version INTEGER NOT NULL DEFAULT 1) STRICT;
+-- 现存：每行是同一批、同一所有者、同一位置、同一保管人的数量；分段的每段、有序列号的每台单独一行
+CREATE TABLE stock(id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, item_id INTEGER NOT NULL REFERENCES item(id), batch_id INTEGER NOT NULL REFERENCES batch(id),
+  owner_id INTEGER NOT NULL REFERENCES company(id), location_id INTEGER NOT NULL REFERENCES location(id), keeper TEXT NOT NULL DEFAULT '',
+  project_id INTEGER REFERENCES project(id), cond TEXT NOT NULL DEFAULT '良品' CHECK(cond IN ('良品','待检','损坏')), serial TEXT NOT NULL DEFAULT '',
+  segment INTEGER NOT NULL DEFAULT 0, orig INTEGER NOT NULL, parent_id INTEGER REFERENCES stock(id), ref_id INTEGER REFERENCES doc(id),
+  qty INTEGER NOT NULL CHECK(qty>=0), value INTEGER CHECK(value>=0), CHECK(qty>0 OR value IS NULL OR value=0),
+  CHECK(segment=0 OR qty<=orig), CHECK(serial='' OR qty IN (0,1000))) STRICT;
+CREATE UNIQUE INDEX stock_bulk ON stock(item_id,batch_id,owner_id,location_id,keeper,ifnull(project_id,0),cond,ifnull(ref_id,0)) WHERE segment=0 AND serial='';
+CREATE UNIQUE INDEX stock_serial ON stock(item_id,serial) WHERE serial<>'' AND qty>0;
+CREATE TABLE serialno(id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL REFERENCES item(id), serial TEXT NOT NULL, device TEXT UNIQUE, UNIQUE(item_id,serial)) STRICT;
+-- 移动加权的成本池，按物品和所有者；只含价格已知的数量
+CREATE TABLE pool(item_id INTEGER NOT NULL REFERENCES item(id), owner_id INTEGER NOT NULL REFERENCES company(id), qty INTEGER NOT NULL CHECK(qty>=0),
+  value INTEGER NOT NULL CHECK(value>=0), PRIMARY KEY(item_id,owner_id), CHECK(qty>0 OR value=0)) STRICT;
+-- 流水：只增不改。pooled=1 时金额和数量进出成本池；project_id 只在成本计入项目时填
+CREATE TABLE move(id INTEGER PRIMARY KEY, doc_id INTEGER NOT NULL REFERENCES doc(id), kind TEXT NOT NULL, stock_id INTEGER NOT NULL REFERENCES stock(id),
+  item_id INTEGER NOT NULL REFERENCES item(id), batch_id INTEGER NOT NULL REFERENCES batch(id), owner_id INTEGER NOT NULL REFERENCES company(id),
+  location_id INTEGER NOT NULL REFERENCES location(id), qty INTEGER NOT NULL, value INTEGER, pooled INTEGER NOT NULL DEFAULT 0, project_id INTEGER REFERENCES project(id), user_id INTEGER REFERENCES company(id),
+  person TEXT NOT NULL DEFAULT '', src_id INTEGER REFERENCES move(id)) STRICT;
+CREATE INDEX move_doc ON move(doc_id);
+CREATE INDEX move_stock ON move(stock_id);
+CREATE INDEX move_batch ON move(batch_id);
+CREATE INDEX move_src ON move(src_id);
+CREATE TRIGGER move_keep BEFORE UPDATE ON move BEGIN SELECT RAISE(ABORT,'流水不能修改'); END;
+CREATE TRIGGER move_stay BEFORE DELETE ON move BEGIN SELECT RAISE(ABORT,'流水不能删除'); END;
+CREATE TABLE loan(id INTEGER PRIMARY KEY REFERENCES doc(id), borrower TEXT NOT NULL, company_id INTEGER REFERENCES company(id), due TEXT) STRICT;
+CREATE TABLE transit(id INTEGER PRIMARY KEY REFERENCES doc(id), location_id INTEGER NOT NULL REFERENCES location(id), keeper TEXT NOT NULL DEFAULT '', expect TEXT) STRICT;
+CREATE TABLE count_line(id INTEGER PRIMARY KEY, doc_id INTEGER NOT NULL REFERENCES doc(id), stock_id INTEGER NOT NULL REFERENCES stock(id),
+  book INTEGER NOT NULL, actual INTEGER NOT NULL) STRICT;
+CREATE TABLE po_return(id INTEGER PRIMARY KEY, doc_id INTEGER NOT NULL REFERENCES doc(id), line_id INTEGER NOT NULL REFERENCES po_line(id),
+  batch_id INTEGER REFERENCES batch(id), qty INTEGER NOT NULL CHECK(qty>0), mode TEXT NOT NULL CHECK(mode IN ('退款','换货','少收')), credit INTEGER NOT NULL DEFAULT 0) STRICT;
+
+CREATE TABLE need(id INTEGER PRIMARY KEY, doc_id INTEGER NOT NULL REFERENCES doc(id), project_id INTEGER NOT NULL REFERENCES project(id),
+  item_id INTEGER NOT NULL REFERENCES item(id), qty INTEGER NOT NULL CHECK(qty>0), due TEXT, budget INTEGER) STRICT;
+CREATE TABLE resv(id INTEGER PRIMARY KEY, doc_id INTEGER NOT NULL REFERENCES doc(id), project_id INTEGER NOT NULL REFERENCES project(id),
+  item_id INTEGER NOT NULL REFERENCES item(id), owner_id INTEGER NOT NULL REFERENCES company(id), qty INTEGER NOT NULL CHECK(qty>0), until TEXT) STRICT;
+CREATE TABLE resv_use(id INTEGER PRIMARY KEY, doc_id INTEGER NOT NULL REFERENCES doc(id), resv_id INTEGER NOT NULL REFERENCES resv(id),
+  qty INTEGER NOT NULL CHECK(qty>0), kind TEXT NOT NULL CHECK(kind IN ('领用','释放'))) STRICT;
+
+CREATE TABLE pay(id INTEGER PRIMARY KEY REFERENCES doc(id), kind TEXT NOT NULL, supplier_id INTEGER NOT NULL REFERENCES supplier(id),
+  company_id INTEGER NOT NULL REFERENCES company(id), amount INTEGER NOT NULL CHECK(amount<>0), method TEXT NOT NULL DEFAULT '', ref TEXT NOT NULL DEFAULT '',
+  person TEXT NOT NULL DEFAULT '', origin_id INTEGER REFERENCES pay(id), reimb TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1) STRICT;
+CREATE TABLE pay_alloc(id INTEGER PRIMARY KEY, doc_id INTEGER NOT NULL REFERENCES doc(id), pay_id INTEGER NOT NULL REFERENCES pay(id),
+  po_id INTEGER NOT NULL REFERENCES po(id), amount INTEGER NOT NULL CHECK(amount<>0)) STRICT;
+CREATE TABLE invoice(id INTEGER PRIMARY KEY REFERENCES doc(id), number TEXT NOT NULL, supplier_id INTEGER NOT NULL REFERENCES supplier(id),
+  company_id INTEGER NOT NULL REFERENCES company(id), amount INTEGER NOT NULL CHECK(amount<>0), tax INTEGER) STRICT;
+CREATE TABLE inv_alloc(id INTEGER PRIMARY KEY, doc_id INTEGER NOT NULL REFERENCES doc(id), inv_id INTEGER NOT NULL REFERENCES invoice(id),
+  po_id INTEGER NOT NULL REFERENCES po(id), amount INTEGER NOT NULL CHECK(amount<>0)) STRICT;
+CREATE TABLE quote(id INTEGER PRIMARY KEY, doc_id INTEGER NOT NULL REFERENCES doc(id), supplier_id INTEGER NOT NULL REFERENCES supplier(id),
+  item_id INTEGER NOT NULL REFERENCES item(id), price INTEGER NOT NULL, tax INTEGER, date TEXT NOT NULL, until TEXT, min_qty INTEGER NOT NULL DEFAULT 0) STRICT;
+CREATE TABLE scan(id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, doc_id INTEGER NOT NULL REFERENCES doc(id), path TEXT NOT NULL, sha256 TEXT NOT NULL,
+  kind TEXT NOT NULL, engine TEXT NOT NULL, text TEXT NOT NULL, data TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('待确认','已入账','已忽略')),
+  po_id INTEGER REFERENCES po(id), version INTEGER NOT NULL DEFAULT 1) STRICT;
