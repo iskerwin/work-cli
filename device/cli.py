@@ -15,7 +15,7 @@ COMMANDS = {
     'list': '列出设备，或目录里的表格', 'show': '查看设备或项目的详情和履历', 'add': '登记设备、批量设备、材料、点位或合同项',
     'edit': '修改安装批次或项目清单里的设备', 'scan': '识别安装照片并生成设备安装记录', 'point': '管理物理点位档案',
     'install': '登记安装、移机或拆除', 'platform': '平台入库表、入库结果和消防主机点位表', 'accept': '生成验收单或登记签收日期',
-    'service': '登记维修、送修、更换、回收、质保或报废', 'backup': '备份或恢复项目设备清单', 'check': '检查清单、标识冲突和索引',
+    'service': '登记维修、送修、更换、回收、质保或报废', 'backup': '清单备份，网络设备配置备份和管理方式', 'check': '检查清单、标识冲突和索引',
     'ledger': '公司台账：独立汇总、汇总进台账或拆分', 'adopt': '接管旧清单、安装记录和台账', 'config': '查看或设置设备规则',
     'history': '查看操作历史', 'undo': '撤销指定操作（先检查后续改动）',
 }
@@ -46,6 +46,8 @@ PLATFORM_ACTION = {'export': '生成平台设备批量入库表（不改变入�
                    'points': '把消防主机点位表转成平台点位导入表'}
 ORIGIN = {'photos': '根据照片目录（先识别新照片）', 'list': '根据项目设备清单（待入库和入库失败的）', 'ledger': '根据公司台账'}
 ACCEPT_STYLE = {'安装': '按合同逐台附铭牌和安装照片，A4 横向签字', '材料': '材料清单和设备清单', '增项': '合同外的设备', '核对': '合同数量与实装数量对比'}
+BACKUP_ACTION = {'清单': '备份项目设备清单 Excel（默认）', 'config': '登记网络设备的一版加密配置备份（只记引用）',
+                 'versions': '查看配置备份版本和管理方式（不显示密码）', 'access': '登记管理协议、端口、账号和凭据引用'}
 LEDGER_ACTION = {'export': '各项目清单 → 独立汇总表（不碰台账）', 'collect': '各项目清单 → 台账下一版（先报冲突，提交前核对基准）',
                  'split': '台账 → 各项目新清单（迁移一次）'}
 CHANNEL = rules.CHANNELS
@@ -136,6 +138,7 @@ def parser() -> Parser:
     c.add_argument('目录', nargs='?', help='项目或任意目录（省略时列出根目录下全部设备）')
     c.words('--view', words=VIEW, metavar='视图', default='全部', help='指定视图（默认全部）')
     c.add_argument('--query', metavar='关键词', help='按编号、类型、位置等筛选（空格分隔多个词）')
+    c.add_argument('--ident', metavar='标识', help='跨项目精确查找（IMEI、SN、MAC、资产编号、设备编号；可写 "SN xxx"、"MAC xxx"）')
     c.add_argument('--files', action='store_true', help='只列出目录里的 Excel 表格')
     use(c)
     c = cmd('show')
@@ -245,8 +248,19 @@ def parser() -> Parser:
     use(c)
     c = cmd('backup', write)
     c.add_argument('项目', help='项目目录或名称')
-    c.add_argument('--list', dest='list_backups', action='store_true', help='列出已有备份')
-    c.add_argument('--restore', metavar='备份', help='从备份恢复（文件名或路径；恢复本身也能撤销）')
+    c.words('动作', words=BACKUP_ACTION, metavar='动作', nargs='?', default='清单', help='要做的事（默认 清单）')
+    c.add_argument('设备', nargs='?', help='config、versions、access 的设备（永久设备编号或标识）')
+    c.add_argument('--list', dest='list_backups', action='store_true', help='清单：列出已有备份')
+    c.add_argument('--restore', metavar='备份', help='清单：从备份恢复（文件名或路径；恢复本身也能撤销）')
+    c.add_argument('--file', metavar='引用', help='config：加密配置文件（vault:名称，或加密文件路径；原件不动）')
+    c.words('--encryption', words=lb.ENCRYPTION, metavar='方式', help='config：文件的加密方式（vault: 引用默认 vault）')
+    c.add_argument('--version', metavar='版本', help='config：版本名（默认 v1、v2…）')
+    c.add_argument('--date', metavar='YYYY-MM-DD', help='config：备份日期（默认今天）')
+    c.words('--protocol', words=lb.PROTOCOLS, metavar='协议', help='access：管理协议')
+    c.add_argument('--port', metavar='端口', help='access：管理端口')
+    c.add_argument('--account', metavar='账号', help='access：管理账号（只写账号名，不写密码）')
+    c.add_argument('--credential', metavar='vault:名称', help='access：凭据引用（密码放 vault）')
+    c.add_argument('--note', metavar='说明', help='写进变更记录的说明')
     use(c)
     c = cmd('check')
     c.add_argument('projects', metavar='项目', nargs='*', help='要检查的项目（默认全部）')

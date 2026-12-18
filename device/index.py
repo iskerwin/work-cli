@@ -3,6 +3,8 @@
 每份清单记下哈希，变了才重读；索引坏了就删掉重建。"""
 from __future__ import annotations
 
+import re
+
 import json
 import sqlite3
 from contextlib import closing
@@ -133,4 +135,28 @@ def view(entries: list[Entry], name: str = '全部', query: str = '') -> list[En
     out = [e for e in entries if pick[name](e.values)]
     for word in query.lower().split():
         out = [e for e in out if word in f'{e.company} {e.project.name} {" ".join(e.values.values())}'.lower()]
+    return out
+
+
+WORDS = {'imei': 'IMEI码', 'sn': '设备序列号', '序列号': '设备序列号', 'mac': 'MAC地址', '资产': '资产编号', '条码': '条码编号'}
+
+
+def _norm(field: str, value: str) -> str:
+    value = (value or '').strip().lower()
+    return re.sub(r'[-:.\s]', '', value) if field == 'MAC地址' else value
+
+
+def exact(entries: list[Entry], text: str) -> list[Entry]:
+    """按标识精确查找（跨项目，不做模糊匹配）：设备编号、IMEI、SN、MAC（忽略大小写和分隔符）、资产编号、条码、旧识别键。
+    可写「SN xxx」「MAC xxx」等只在那一种标识里找。"""
+    from . import listbook as lb
+
+    head, _, rest = text.strip().partition(' ')
+    fields = [WORDS[head.lower()]] if rest and head.lower() in WORDS else ['设备编号', *lb.IDENT]
+    value = rest.strip() if rest and head.lower() in WORDS else text.strip()
+    out = []
+    for e in entries:
+        if any(_norm(f, e.id if f == '设备编号' else e.values.get(f, '')) == _norm(f, value) and value for f in fields) \
+                or (len(fields) > 1 and value in (e.values.get('旧识别键') or '').split('；')):
+            out.append(e)
     return out

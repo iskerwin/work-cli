@@ -33,8 +33,8 @@ NAME = '项目设备清单.xlsx'
 FORMAT = 'device-list'
 VERSION = 2
 
-DEVICE, BULK, MATERIAL, PLATFORM, NETWORK, POINT, PHOTO, CONTRACT, BATCH, LOG, SUMMARY, OPTIONS, META = (
-    '逐台设备', '批量设备', '材料清单', '消防平台', '网络信息', '点位', '照片关联', '合同清单', '安装批次', '变更记录',
+DEVICE, BULK, MATERIAL, PLATFORM, NETWORK, CONFIG, POINT, PHOTO, CONTRACT, BATCH, LOG, SUMMARY, OPTIONS, META = (
+    '逐台设备', '批量设备', '材料清单', '消防平台', '网络信息', '配置备份', '点位', '照片关联', '合同清单', '安装批次', '变更记录',
     '设备总览', '下拉选项', '_device')
 
 IDENT = ('IMEI码', '设备序列号', '资产编号', 'MAC地址', '条码编号')  # 认设备用；ICCID 随换卡变化，不算
@@ -47,7 +47,9 @@ COLUMNS = {
     MATERIAL: ('材料编号', '名称', '规格型号', '合同项', '数量', '单位', '用途', '安装批次', '状态', '交接记录编号', '备注'),
     PLATFORM: ('设备编号', '设备模型（设备侧）', '所属项目（设备侧）', 'IMSI码', '网络类型', '数据中台', '设备3C证书编号',
                '设备生产时间', '设备批次', '出库服务商', '设备验证码', '摄像头接入协议', '入库日期', '入库说明'),
-    NETWORK: ('设备编号', 'IP地址', '子网掩码', '网关', 'VLAN', '交换机端口', '凭据引用', '备注'),
+    NETWORK: ('设备编号', 'IP地址', '子网掩码', '网关', 'VLAN', '交换机端口', '管理协议', '管理端口', '管理账号', '凭据引用', '备注'),
+    # 网络设备的配置备份：只记加密文件的引用和哈希，不放配置正文
+    CONFIG: ('配置编号', '设备编号', '版本', '备份日期', '文件引用', '加密方式', '文件哈希', '大小', '备注'),
     POINT: ('点位编号', '点位名称', '系统', '安装位置', '主机号', '回路点位', '当前设备', '状态', '备注'),
     PHOTO: ('照片', '哈希', '角色', '设备编号', '拍摄时间', '水印原文', '确认', '依据', '安装批次', '备注'),
     CONTRACT: ('序号', '产品名称', '规格型号', '单位', '合同数量', '备注'),
@@ -55,21 +57,25 @@ COLUMNS = {
     LOG: ('时间', '操作编号', '对象', '类别', '事件', '字段', '原值', '新值', '说明'),
 }
 KEYS = {DEVICE: '设备编号', BULK: '批量编号', MATERIAL: '材料编号', PLATFORM: '设备编号', NETWORK: '设备编号',
-        POINT: '点位编号', BATCH: '批次'}
-ON_DEMAND = (PLATFORM, NETWORK, POINT)
-ORDER = (SUMMARY, DEVICE, BULK, MATERIAL, PLATFORM, NETWORK, POINT, PHOTO, CONTRACT, BATCH, LOG)
-PREFIX = {DEVICE: 'SB', BULK: 'PL', MATERIAL: 'CL', POINT: 'DW'}
+        POINT: '点位编号', BATCH: '批次', CONFIG: '配置编号'}
+ON_DEMAND = (PLATFORM, NETWORK, CONFIG, POINT)
+ORDER = (SUMMARY, DEVICE, BULK, MATERIAL, PLATFORM, NETWORK, CONFIG, POINT, PHOTO, CONTRACT, BATCH, LOG)
+PREFIX = {DEVICE: 'SB', BULK: 'PL', MATERIAL: 'CL', POINT: 'DW', CONFIG: 'PZ'}
 
 # 固定取值和说明：-h、Tab 和清单下拉都用它
 SYSTEMS = {'智慧消防': '火灾报警、物联网消防、电气火灾等', '弱电智能化': '网络、安防、广播、会议等'}
 RUN = {'在用': '正常运行', '备用': '已到场未启用或备机', '停用': '拆除或更换后停用', '维修中': '在现场维修',
        '送修': '送厂家或维修点', '已回收': '收回库房，可再利用', '已报废': '不再使用'}
 INSTALL = {'待安装': '已登记，还没装', '已安装': '装在现场', '已拆除': '从现场拆下'}
-PLATFORM_STATE = {'待入库': '还没在平台登记', '已入库': '平台确认成功', '入库失败': '平台返回失败，待重试', '无需入库': '离线设备，不上平台'}
+PLATFORM_STATE = {'待入库': '还没在平台登记', '已入库': '平台确认成功', '入库失败': '平台返回失败，待重试', '无需入库': '离线或弱电设备，不上消防平台'}
 ACCEPT = {'待验收': '还没签收', '已验收': '已签收并登记日期'}
 SOURCES = {'采购': '本项目采购', '客户自有': '客户提供的设备', '历史设备': '原有系统留用', '厂家直发': '厂家直接发到现场'}
 ROLES = {'铭牌': '能读出编号的标签特写', '近景': '设备安装处', '全景': '含多台设备或整个区域', '其他': '与设备无关或待定'}
 CONFIRM = {'待确认': '程序推测的关联，待人工确认', '已确认': '人工确认过，重读不覆盖', '待消歧': '同一水印或位置对应多台，需人工指定'}
+PROTOCOLS = {'SSH': '命令行（加密）', 'HTTPS': '网页管理（加密）', 'HTTP': '网页管理（明文，尽量不用）', 'Telnet': '命令行（明文，尽量不用）',
+             'SNMP': '网管监控', '串口': 'Console 线本地管理', '厂家平台': '通过厂家云平台或客户端'}
+ENCRYPTION = {'vault': '已用 vault 加密保存，文件引用写 vault 里的名称', 'gpg': 'GPG 加密文件', 'age': 'age 加密文件',
+              '加密压缩': '带密码的压缩包（密码另存 vault）', '厂家加密': '设备导出时自带加密'}
 MATERIAL_STATE = {'已领用': '从库房领出', '已安装': '用在现场', '已退回': '退回库房'}
 POINT_STATE = {'在用': '点位上有设备', '空置': '点位暂无设备', '停用': '点位取消'}
 STATES = {'运行状态': RUN, '安装状态': INSTALL, '平台状态': PLATFORM_STATE, '验收状态': ACCEPT}
@@ -256,7 +262,9 @@ class ListBook:
 
     def add_device(self, values: dict, why: str = '登记') -> str:
         ident = new_code('SB', self.taken)
-        values = {'运行状态': '备用', '安装状态': '待安装', '平台状态': '待入库', '验收状态': '待验收', **values, '设备编号': ident}
+        # 弱电设备不上消防平台：没写平台状态时默认无需入库
+        platform = '无需入库' if values.get('系统') == '弱电智能化' else '待入库'
+        values = {'运行状态': '备用', '安装状态': '待安装', '平台状态': platform, '验收状态': '待验收', **values, '设备编号': ident}
         for f in IDENT:
             if values.get(f) and '?' in str(values[f]):
                 raise DeviceError(f'{f}「{values[f]}」还有看不清的字符，核对后再登记')

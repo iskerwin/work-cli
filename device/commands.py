@@ -1,6 +1,7 @@
 """各命令的实现。会改文件的都先成为计划（预览），确认后执行并记入历史。"""
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 from collections import Counter
@@ -63,7 +64,7 @@ def cmd_list(a) -> int:
             print(f'  {f.name}')
         return 0
     entries, problems, _ = index.refresh(ui.root(a))
-    rows = index.view(entries, a.view, a.query or '')
+    rows = index.view(index.exact(entries, a.ident) if a.ident else entries, a.view, a.query or '')
     for p in problems:
         print(f'! {p}')
     return _print_entries(a, rows, '')
@@ -89,8 +90,7 @@ def find_device(a, text: str) -> tuple[lb.ListBook, str]:
         book = project_book(a, a.project, create=False)
         return book, book.resolve(text)
     entries, _, _ = index.refresh(ui.root(a))
-    hits = [e for e in entries if text in (e.id, *(e.values.get(f) for f in lb.IDENT))
-            or text in (e.values.get('旧识别键') or '').split('；')]
+    hits = index.exact(entries, text)
     if not hits:
         raise DeviceError(f'找不到设备「{text}」；加 --project <项目> 或写设备编号')
     if len({(e.list_path, e.id) for e in hits}) > 1:
@@ -532,6 +532,14 @@ def cmd_accept(a) -> int:
 # ── backup ──────────────────────────────
 
 def cmd_backup(a) -> int:
+    if a.动作 == '清单':
+        return backup_list(a)
+    book = project_book(a, a.项目, create=False)
+    return {'config': backup_config, 'versions': backup_versions, 'access': backup_access}[a.动作](a, book)
+
+
+def backup_list(a) -> int:
+    """项目设备清单 Excel 的备份和恢复（备份放在 历史版本/，不算有效清单）。"""
     project = ui.locate(a, a.项目)
     path = lb.the_list(project, getattr(a, 'use', None))
     if not path:
@@ -554,6 +562,95 @@ def cmd_backup(a) -> int:
     plan.mkdir(folder)
     plan.copy(path, target, '备份（历史版本/ 不算有效清单）')
     return ui.finish(a, plan)
+
+
+VAULT_REF = re.compile(r'^vault:\S+')
+
+
+def plaintext(data: bytes) -> bool:
+    """像明文配置：能按 UTF-8 解开、没有空字节、几乎全是可打印字符。加密文件和压缩包不会这样。"""
+    if not data or b'\0' in data:
+        return False
+    try:
+        text = data.decode('utf-8')
+    except UnicodeDecodeError:
+        return False
+    return sum(c.isprintable() or c in '\r\n\t' for c in text) / len(text) > 0.95
+
+
+def backup_config(a, book) -> int:
+    """登记网络设备的一版配置备份：只记加密文件的引用、哈希和大小，不读取、不复制、不移动原件，也不调用 vault。"""
+    if not a.设备 or not a.file:
+        raise DeviceError('写法：device backup <项目> config <设备> --file <vault:名称 或 加密文件路径> [--encryption 方式]')
+    ident = book.resolve(a.设备)
+    ref, digest, size = a.file, '', ''
+    if VAULT_REF.match(ref):
+        method = a.encryption or 'vault'
+    else:
+        path = Path(ref).expanduser().resolve()
+        if not path.is_file():
+            raise DeviceError(f'找不到文件 {ref}；已放进 vault 的写 vault:<名称>')
+        data = path.read_bytes()
+        if plaintext(data):
+            raise DeviceError(f'{path.name} 看起来是明文配置，不登记（会把账号密码留在文件里）。'
+                              f'先自己加密（如 vault add {ui.quote(path)}），再用 vault:<名称> 或加密后的文件登记')
+        if not a.encryption:
+            raise DeviceError(f'请用 --encryption 说明这份文件怎么加密的（可选：{"、".join(lb.ENCRYPTION)}）')
+        method = a.encryption
+        digest, size = hashlib.sha256(data).hexdigest()[:16], str(len(data))
+        ref = os.path.relpath(path, book.project) if path.is_relative_to(book.project) else str(path)
+    versions = [r for r in book.rows(lb.CONFIG) if r.get('设备编号') == ident]
+    if digest and any(r.get('文件哈希') == digest for r in versions):
+        print(f'{ident} 已登记过内容相同的配置备份，不重复登记')
+        return 0
+    if any(r.get('文件引用') == ref and not digest for r in versions):
+        print(f'{ident} 已登记过 {ref}，不重复登记')
+        return 0
+    version = a.version or f'v{len(versions) + 1}'
+    if any(r.get('版本') == version for r in versions):
+        raise DeviceError(f'{ident} 已有版本 {version}；换个 --version')
+    book.add_row(lb.CONFIG, {'设备编号': ident, '版本': version, '备份日期': a.date or lb.today(), '文件引用': ref,
+                             '加密方式': method, '文件哈希': digest, '大小': size, '备注': a.note or ''}, '配置备份')
+    print(f'{ident} 配置备份 {version}：{ref}（{method}；只记引用，原件不动）')
+    return ui.finish(a, ui.plan_for(book, f'登记配置备份 {ident} {version}（{book.project.name}）'), '登记')
+
+
+def backup_versions(a, book) -> int:
+    """查看配置备份版本和管理方式；不读取配置正文，也不显示任何密码。"""
+    ident = book.resolve(a.设备) if a.设备 else None
+    configs = [r for r in book.rows(lb.CONFIG) if ident is None or r.get('设备编号') == ident]
+    access = [r for r in book.rows(lb.NETWORK) if ident is None or r.get('设备编号') == ident]
+    if a.json:
+        ui.dump({'配置备份': configs, '管理方式': access})
+        return 0
+    for n in access:
+        print(f'{n["设备编号"]}  {n.get("IP地址") or "-"}  {n.get("管理协议") or "-"}{":" + n["管理端口"] if n.get("管理端口") else ""}'
+              f'  账号 {n.get("管理账号") or "-"}  凭据 {n.get("凭据引用") or "未登记"}')
+    if configs:
+        print(ui.table([['设备编号', '版本', '备份日期', '加密方式', '文件引用', '哈希'],
+                        *([r.get(k) or '-' for k in ('设备编号', '版本', '备份日期', '加密方式', '文件引用', '文件哈希')] for r in configs)]))
+        print('恢复配置：用 vault open 等方式自己取出文件，再在设备上手工导入；device 不自动恢复，也不移动原件')
+    elif not access:
+        print('还没有配置备份或管理方式（device backup <项目> config|access <设备> …）')
+    return 0
+
+
+def backup_access(a, book) -> int:
+    """登记设备的管理协议、端口、账号和凭据引用；密码不进清单，只写 vault 里的名称。"""
+    if not a.设备:
+        raise DeviceError('写法：device backup <项目> access <设备> --protocol SSH --account admin --credential vault:<名称>')
+    ident = book.resolve(a.设备)
+    values = {k: v for k, v in (('管理协议', a.protocol), ('管理端口', a.port), ('管理账号', a.account), ('凭据引用', a.credential)) if v}
+    if not values:
+        raise DeviceError('至少指定 --protocol、--port、--account 或 --credential 之一')
+    if a.credential and not VAULT_REF.match(a.credential):
+        raise DeviceError('凭据引用写成 vault:<名称>（密码本身放 vault，不写进清单）')
+    if a.port and not a.port.isdigit():
+        raise DeviceError(f'管理端口应为数字：{a.port}')
+    if a.protocol in ('HTTP', 'Telnet'):
+        print(f'提醒：{a.protocol} 是明文协议，能换 HTTPS、SSH 时尽量换')
+    book.update(ident, values, '网络', '管理方式', a.note or '')
+    return ui.finish(a, ui.plan_for(book, f'登记管理方式 {ident}（{book.project.name}）'), '登记')
 
 
 # ── check ──────────────────────────────
@@ -1136,7 +1233,7 @@ def data_import(a, source: Path) -> int:
     name, updates, skipped, _ = legacy.incoming(source)
     if not updates:
         raise DeviceError(f'{name}没有可回填的设备' + (f'（{skipped} 行还没标「确认」）' if skipped else ''))
-    companies = [Path(a.台账).expanduser().resolve().parent.parent] if a.台账 else co.companies(ui.root(a))
+    companies = [Path(a.模板).expanduser().resolve().parent.parent] if a.模板 else co.companies(ui.root(a))
     owners, by_title = {}, {}
     for c in companies:
         reg = co.register(co.ledger_of(c))
@@ -1183,7 +1280,7 @@ def data_import(a, source: Path) -> int:
     if plans:
         return ui.finish(a, [ui.plan_for(b, f'回填{name}到 {f.name}') for f, b in plans.items()], '写')
     ledgers = [l for c in companies if (l := co.ledger_of(c))]
-    ledger = Path(a.台账).expanduser().resolve() if a.台账 else _one('台账', ledgers)
+    ledger = Path(a.模板).expanduser().resolve() if a.模板 else _one('台账', ledgers)
     book, result = lg.restore(ledger, source)
     target = a.output.expanduser().resolve() if a.output else co.next_version(ledger)
     if target.exists() or target.suffix.lower() != '.xlsx':
