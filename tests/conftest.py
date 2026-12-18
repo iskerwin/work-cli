@@ -59,8 +59,27 @@ def base_data(go):
         go(master.add, "supplier", {"名称": s})
     for p in ("滨江", "城东"):
         go(master.add, "project", {"名称": p, "公司": "甲公司"})
-    go(lambda db: db.con.execute("INSERT INTO setting VALUES('默认公司','甲公司'),('默认位置','主仓')") and db.doc("资料"))
+    go(lambda db: db.con.execute("INSERT INTO setting(key,value) VALUES('默认公司','甲公司'),('默认位置','主仓')") and db.doc("资料"))
     go(master.add, "item", {"名称": "网线", "单位": "米", "管理": "分段"}, packs=["箱=305"])
     go(master.add, "item", {"名称": "水晶头", "单位": "个"})
     go(master.add, "item", {"名称": "摄像机", "单位": "台", "管理": "批次"})
     go(master.add, "item", {"名称": "录像机", "单位": "台", "管理": "序列号"})
+
+
+@pytest.fixture
+def sh(capsys):
+    """运行一条命令，返回输出；退出码不对就失败。"""
+    from stock import cli
+
+    def run(*args, code=0):
+        got = cli.main([str(a) for a in args])
+        out = "".join(capsys.readouterr())
+        assert got == code, f"{args} 退出码 {got}\n{out}"
+        return out
+    return run
+
+
+@pytest.fixture
+def js(sh):
+    import json
+    return lambda *args, code=0: json.loads(sh(*args, "--json", code=code))

@@ -249,7 +249,7 @@ def picked(db: Db, line: dict, project: int | None = None, prefer: int | None = 
     serials = [x for x in (line.get("序列号") or "").replace("；", ";").split(";") if x]
     owner = master.named(db, "company", line["所有者"]) if line.get("所有者") else owner
     location = master.location(db, line["位置"]) if line.get("位置") else location
-    rows = candidates(db, it, owner, location, project, line.get("批次", ""), line.get("库存", ""), cond, prefer, site)
+    rows = candidates(db, it, owner, location, project, line.get("批次", ""), line.get("库存", ""), cond, prefer, site or bool(line.get("位置")))
     if not rows:
         raise StockError(f"{title(it)} 没有可用库存")
     n = line.get("数量") or (str(len(serials)) if serials else "")
@@ -533,7 +533,7 @@ def returned(db: Db, no: str, lines: list[dict], location: str = "", cond: str =
         got = []
         for x in lines:
             it = master.item(db, x.get("物品", ""), active=False)
-            mine = [s for s in rows if s["item_id"] == it["id"]]
+            mine = [s for s in rows if s["item_id"] == it["id"] and x.get("批次", "").upper() in ("", s["batch"])]
             serials = [n for n in (x.get("序列号") or "").replace("；", ";").split(";") if n]
             n = x.get("数量") or str(len(serials) or "")
             if not mine:

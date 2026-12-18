@@ -8,7 +8,7 @@ from . import ledger
 from .base import Conflict, StockError
 from .db import Db
 
-REMOVE = {"company", "location", "project", "supplier", "item", "barcode", "pack"}  # 新增后没人引用才能撤掉的资料
+REMOVE = {"company", "location", "project", "supplier", "item", "barcode", "pack", "setting"}  # 新增后没人引用才能撤掉的资料
 
 
 def blockers(db: Db, d: sqlite3.Row) -> dict[str, str]:
@@ -70,17 +70,21 @@ def _mirror(db: Db, doc: int, mv: sqlite3.Row, unpriced: bool) -> None:
               qty=-mv["qty"], value=back, pooled=mv["pooled"], project_id=mv["project_id"], user_id=mv["user_id"], person=mv["person"], src_id=mv["src_id"])
 
 
+def _name(row: sqlite3.Row) -> str:
+    return next(str(row[k]) for k in ("name", "code", "key") if k in row.keys())
+
+
 def _restore(db: Db, doc: int, c: sqlite3.Row) -> None:
     if c["before"] is None:
         if c["tbl"] not in REMOVE:
             return  # 单据自己的行跟着单据状态失效
         row = db.get(c["tbl"], c["pk"])
         if row and any(row[k] != v for k, v in json.loads(c["after"]).items()):
-            raise Conflict(f"「{row['name'] if 'name' in row.keys() else row['code']}」之后又改过，先冲销后面的修改")
+            raise Conflict(f"「{_name(row)}」之后又改过，先冲销后面的修改")
         try:
             db.con.execute(f"DELETE FROM {c['tbl']} WHERE id=?", (c["pk"],))
         except sqlite3.IntegrityError:
-            raise Conflict(f"「{row['name'] if 'name' in row.keys() else row['code']}」已有单据或资料引用，不能撤掉；不再用时改成停用") from None
+            raise Conflict(f"「{_name(row)}」已有单据或资料引用，不能撤掉；不再用时改成停用") from None
         return
     before, after = json.loads(c["before"]), json.loads(c["after"])
     row = db.get(c["tbl"], c["pk"])

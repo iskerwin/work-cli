@@ -1,6 +1,6 @@
 -- 数量是千分之一基本单位，金额是分，单价是万分之一元，税率是万分之一；NULL 是未知，0 是零
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
-CREATE TABLE setting(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+CREATE TABLE setting(id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, value TEXT NOT NULL) STRICT;
 
 -- 单据：每次写入一张，不删除；冲销另开一张并把原单标成已冲销
 CREATE TABLE doc(

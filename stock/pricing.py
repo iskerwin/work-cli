@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+from decimal import Decimal, InvalidOperation
 
 from . import base, buying, ledger, master
 from .base import StockError, div, p
@@ -98,20 +99,20 @@ def cost_of(db: Db, it: sqlite3.Row, source: str) -> tuple[int | None, int | Non
     return x["price"], x["tax"], f"{x['供应商']} {x['日期']}"
 
 
+def estimate_factor(text: str) -> int:
+    """系数存万分之一。"""
+    try:
+        v = Decimal(text)
+    except InvalidOperation:
+        raise StockError(f"系数「{text}」不是数字") from None
+    if not v.is_finite() or not 0 <= v <= 100 or v * 10000 != int(v * 10000):
+        raise StockError(f"系数「{text}」要在 0 到 100 之间，最多 4 位小数")
+    return int(v * 10000)
+
+
 def estimate(db: Db, lines: list[dict], source: str = "最近价", factor: str = "", install: str = "不计") -> dict:
     """内部成本和报价测算：报价 = 成本 × 系数（默认 1.15）。逐行可另写单价和系数；安装费单独一行。结果含 doc 底价单的数据。"""
-    from decimal import Decimal, InvalidOperation
-
-    def ratio(text: str) -> int:
-        try:
-            v = Decimal(text)
-        except InvalidOperation:
-            raise StockError(f"系数「{text}」不是数字") from None
-        if not v.is_finite() or not 0 <= v <= 100 or v * 10000 != int(v * 10000):
-            raise StockError(f"系数「{text}」要在 0 到 100 之间，最多 4 位小数")
-        return int(v * 10000)
-
-    common = ratio(factor or db.setting("报价系数", "1.15"))
+    common = estimate_factor(factor or db.setting("报价系数", "1.15"))
     rows, cost, sale, unknown, units = [], 0, 0, [], 0
     if not lines:
         raise StockError("要写测算内容：--line 物品=…,数量=…，或 --project 用项目的物料需求")
@@ -120,7 +121,7 @@ def estimate(db: Db, lines: list[dict], source: str = "最近价", factor: str =
         qty, *_ = master.quantity(db, it, x.get("数量", ""))
         per, tax, why = (base.price(x["单价"]), None, "手工填写") if x.get("单价") else cost_of(db, it, source)
         tax = base.rate(x["税率"]) if x.get("税率") else tax
-        k = ratio(x["系数"]) if x.get("系数") else common
+        k = estimate_factor(x["系数"]) if x.get("系数") else common
         units += qty
         if per is None:
             unknown.append(title(it))

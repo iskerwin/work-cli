@@ -23,7 +23,7 @@ ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 PREFIX = {"采购": "CG", "入库": "RK", "直发": "ZF", "期初": "QC", "领用": "LY", "消耗": "XH", "退库": "TK", "借出": "JC", "归还": "GH", "调拨": "DB",
           "到货": "DH", "报废": "BF", "盘点": "PD", "调整": "TZ", "质检": "ZJ", "采购退货": "TH", "预留": "YL", "释放": "SF", "需求": "XQ", "付款": "FK",
           "退款": "SK", "核销": "HX", "报销": "BX", "发票": "FP", "报价": "BJ", "改价": "GJ", "冲销": "CX", "资料": "ZL", "扫描": "SM", "恢复": "HF"}
-MASTER = {"company", "location", "project", "supplier", "item", "barcode", "pack", "po", "po_line", "batch", "pay", "scan", "serialno", "stock"}
+MASTER = {"company", "location", "project", "supplier", "item", "barcode", "pack", "po", "po_line", "batch", "pay", "scan", "serialno", "stock", "setting"}
 
 
 def home() -> Path:
