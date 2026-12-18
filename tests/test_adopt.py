@@ -92,3 +92,14 @@ def test_registered_install_batches_are_taken_in(project, vision, capsys):
     b = lb.ListBook.open(project, create=False)
     assert [d['IMEI码'] for d in b.devices()] == [rows[0]['IMEI码']]
     assert b.rows(lb.BATCH)[0]['批次'] == '安装照片/一期'
+
+
+def test_project_overview_is_compared_read_only(project, capsys):
+    overview = project / '项目概览.md'
+    overview.write_text('---\n项目名称: 测试\n设备清单:\n  - 名称: 液位表\n    序列号: SNTEST00000000000002\n  - 名称: 网关\n    序列号: GW-001\n---\n正文\n',
+                        encoding='utf-8')
+    before = overview.read_bytes()
+    old_list(project / lb.NAME, old_rows())
+    code, out = run('adopt', project, '-y', capsys=capsys)
+    assert code == 0 and '只读对比' in out and 'GW-001' in out, out
+    assert overview.read_bytes() == before

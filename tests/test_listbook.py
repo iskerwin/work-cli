@@ -231,3 +231,11 @@ def test_dry_run_writes_nothing(listed, capsys):
     one = ident(listed, ONE['IMEI码'])
     code, out = run('edit', listed, '--device', one, '--set', '备注=x', '-n', capsys=capsys)
     assert code == 0 and '只看' in out and path.read_bytes() == before
+
+
+def test_material_return_is_its_own_handover_record(listed):
+    assert run('add', listed, '--kind', '材料', '--set', '名称=RVV2*1.0', '--set', '数量=100', '--set', '交接记录编号=JJ-001', '-y') == 0
+    assert run('add', listed, '--kind', '材料', '--set', '名称=RVV2*1.0', '--set', '数量=20', '--set', '状态=已退回',
+               '--set', '交接记录编号=JJ-002', '-y') == 0
+    rows = book(listed).rows(lb.MATERIAL)
+    assert [(r['状态'], r['数量']) for r in rows] == [('已领用', '100'), ('已退回', '20')]
