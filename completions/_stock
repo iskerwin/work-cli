@@ -145,7 +145,7 @@ _stock_23() {
   _describe -V -t values 算法 found
 }
 _stock_24() {
-  local -a found=( '分:单价保留 4 位小数，行合计四舍五入到分（默认）' '元:报价单价先取整到元（与 doc 底价单一致，列出差额）' )
+  local -a found=( '分:单价不取整，行合计四舍五入到分（默认）' '元:报价单价先取整到元（与 doc 底价单一致，列出差额）' )
   _describe -V -t values '取整' found
 }
 _stock_25() {

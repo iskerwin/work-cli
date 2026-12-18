@@ -730,9 +730,7 @@ def do_calc(a):
     if a.json:
         dump(got)
     else:
-        print(details({k: v for k, v in got.items() if k not in ("底价单数据", "底价单差异", "完整", "提醒")}))
-        for t in got["提醒"]:
-            print(f"! {t}")
+        print(details({k: v for k, v in got.items() if k not in ("底价单数据", "底价单差异", "完整")}))
         if got["价格未知"]:
             print(f"! {'、'.join(got['价格未知'])} 没有价格，没有完整合计")
     return DONE if got["完整"] else PENDING

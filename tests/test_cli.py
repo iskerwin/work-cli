@@ -129,7 +129,7 @@ def test_calc_for_doc(lib, js, sh, tmp_path):
     assert (got["材料成本"], got["材料报价"], got["安装费"], got["报价合计"]) == ("100.00", "120.00", "12.00", "132.00")  # 11.5 取整到 12 元
     assert (got["精确合计"], got["取整差额"]) == ("126.50", "5.50")
     rows = json.loads((tmp_path / "底价.json").read_text())["分项"][0]["明细"]
-    assert rows == [["水晶头", "", "个", 10, 10, "", 1.15, ""]]
+    assert rows == [["水晶头", "", "个", 10, 10, "", 1.15, "进项税率未知，不含税成本和毛利待核"]]
     assert js("price", "calc", "网线", "10", code=1)["价格未知"] == ["网线"]
 
 

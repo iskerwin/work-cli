@@ -4,6 +4,7 @@ import json
 import pytest
 
 from stock import cli
+from test_fields import play  # noqa: F401
 
 
 @pytest.fixture(autouse=True)
@@ -20,7 +21,7 @@ def lines(*a):
     return [v for x in a for v in ("--line", x)]
 
 
-@pytest.mark.parametrize("line, unit, total", [(CABLE, "2.30", "874.00"), (TIE, "0.345", "34.50"), ("物品=扎带,数量=10000,单价=0.0123", "0.0141", "141.45"), ("物品=扎带,数量=3,单价=0.01", "0.0115", "0.03")])
+@pytest.mark.parametrize("line, unit, total", [(CABLE, "2.30", "874.00"), (TIE, "0.345", "34.50"), ("物品=扎带,数量=10000,单价=0.0123", "0.014145", "141.45"), ("物品=扎带,数量=3,单价=0.01", "0.0115", "0.03")])
 def test_cheap_goods_are_not_rounded_away(js, line, unit, total):
     got = js("price", "calc", *lines(line))
     assert (got["明细"][0]["报价单价"], got["明细"][0]["报价"], got["报价合计"]) == (unit, total, total)
@@ -89,3 +90,38 @@ def test_install_fee_never_adds_different_units(js, sh):
     assert js("price", "calc", *lines(CAMERA), "--install", "单位=50")["安装费"] == "500.00"
     for bad in ("单位=50/个", "单位=50/台;60/台", "单位=x/台", "单位=-5/台", "固定=-1", "比例="):
         sh("price", "calc", *both, "--install", bad, code=2)
+
+
+def test_partly_priced_stock_is_unknown(js, sh, tmp_path):
+    """库存里有一部分没有价格：不能拿已知部分的均价当全部的价格。"""
+    sh("inventory", "add", "扎带", "10", "--price", "3", "-y")
+    assert js("price", "calc", *lines("物品=扎带,数量=10"), "--source", "库存价")["报价合计"] == "34.50"
+    sh("inventory", "add", "扎带", "5", "-y")
+    got = js("price", "calc", *lines("物品=扎带,数量=10"), "--source", "库存价", code=cli.PENDING)
+    assert got["完整"] is False and "5 件价格未知" in got["明细"][0]["依据"]
+    sh("price", "calc", *lines("物品=扎带,数量=10"), "--source", "库存价", "--rounding", "元", "--doc", tmp_path / "s.json", code=2)
+    assert not (tmp_path / "s.json").exists()
+
+
+def test_totals_in_every_report_admit_unknown(js, sh):
+    for item in ("摄像机", "扎带"):  # 批次和加权各一种
+        sh("inventory", "add", item, "2", "--price", "3", "-y")
+        sh("inventory", "add", item, "2", "-y")
+        sh("inventory", "issue", item, "4", "--project", "滨江", "-y")
+        sh("purchase", "add", item, "1", "--supplier", "S", "-y")
+        sh("purchase", "add", item, "1", "--price", "5", "--supplier", "S", "-y")
+    for args, keys in ((("report", "项目"), ("物料成本", "合计")), (("report", "项目", "--project", "滨江"), ("成本",)), (("report", "预算", "--project", "滨江"), ("实际成本", "差额")),
+                       (("report", "供应商"), ("采购", "未付", "待退", "未开票")), (("list", "供应商"), ("采购", "未付", "待退", "未开票"))):
+        for row in js(*args):
+            assert all(row[k].startswith("未知") for k in keys), (args, row)
+    assert js("report", "对账", "--supplier", "S")[-1]["余额"].startswith("未知")
+
+
+def test_calc_from_menu(play, js, tmp_path):  # noqa: F811
+    from stock import pricing
+    item = {x["物品"]: n for n, x in enumerate(js("list", "物品"), 2)}
+    per_unit, yuan = list(pricing.INSTALL).index("单位") + 1, list(pricing.ROUNDING).index("元") + 1
+    goods = [1, item["网线"], "380", "2", "", 1, "y", item["摄像机"], "10", "500", "", 1, "n", 1, "1.15", per_unit]
+    assert "几种单位" in play("calc", *goods, "50", 1, "", code=2)
+    out = play("calc", *goods, "50/台", yuan, tmp_path / "m.json")
+    assert "-114.00" in out and (tmp_path / "m.json").exists()

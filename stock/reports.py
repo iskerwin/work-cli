@@ -115,7 +115,7 @@ def suppliers(db: Db) -> list[dict]:
         known = [s for s in ss if s["应付"] is not None]
         left = sum(money.balance(db, p["id"]) for p in db.all("SELECT p.id FROM pay p JOIN doc d ON d.id=p.id WHERE p.supplier_id=? AND p.amount>0 AND d.status='有效'", x["id"]))
         out.append({"名称": x["name"], "联系人": x["contact"], "电话": x["phone"], "结算": x["terms"] + (f" {x['days']} 天" if x["days"] else ""), "供货": x["supplies"], "采购": base.partial(sum(s["应付"] for s in known), len(ss) - len(known)),
-                    "未付": base.partial(sum(s["未付"] for s in known if s["未付"] > 0), len(ss) - len(known)), "待退": m(-sum(s["未付"] for s in known if s["未付"] < 0)), "未开票": base.partial(sum(s["未开票"] for s in known), len(ss) - len(known)), "预付余额": m(left),
+                    "未付": base.partial(sum(s["未付"] for s in known if s["未付"] > 0), len(ss) - len(known)), "待退": base.partial(-sum(s["未付"] for s in known if s["未付"] < 0), len(ss) - len(known)), "未开票": base.partial(sum(s["未开票"] for s in known), len(ss) - len(known)), "预付余额": m(left),
                     "未定价": len(ss) - len(known) or "", "状态": x["status"]})
     return out
 
