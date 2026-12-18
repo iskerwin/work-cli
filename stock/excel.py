@@ -80,8 +80,8 @@ def write(path: Path, rows: list[dict], name: str = "报表", columns: list[str]
     return path
 
 
-def read(path: Path, sheet: str = "", known: dict[str, str] | None = None, names: dict[str, str] | None = None) -> list[dict]:
-    """读一张表：前 20 行里认得字段最多的那行当表头。有公式但没有计算结果的格子报错，不当成空。"""
+def grid(path: Path, sheet: str = "") -> list[list]:
+    """一张表的全部格子。有公式但没有计算结果的报错，不当成空。"""
     path = path.expanduser()
     if not path.is_file():
         raise StockError(f"没有文件 {path}")
@@ -90,8 +90,8 @@ def read(path: Path, sheet: str = "", known: dict[str, str] | None = None, names
             text = path.read_bytes().decode("utf-8-sig")
         except UnicodeDecodeError:
             text = path.read_bytes().decode("gb18030", errors="strict")
-        grid = [list(x) for x in csv.reader(io.StringIO(text))]
-    elif path.suffix.lower() in (".xlsx", ".xlsm"):
+        return [list(x) for x in csv.reader(io.StringIO(text))]
+    if path.suffix.lower() in (".xlsx", ".xlsm"):
         try:
             values, raw = load_workbook(path, data_only=True), load_workbook(path)
         except Exception as e:
@@ -99,29 +99,34 @@ def read(path: Path, sheet: str = "", known: dict[str, str] | None = None, names
         if sheet and sheet not in values.sheetnames:
             raise StockError(f"{path.name} 没有工作表「{sheet}」，有：{'、'.join(values.sheetnames)}")
         ws, rs = values[sheet or values.sheetnames[0]], raw[sheet or values.sheetnames[0]]
-        grid = []
+        out = []
         for a, b in zip(ws.iter_rows(), rs.iter_rows()):
             for x, y in zip(a, b):
                 if x.value is None and y.data_type == "f":
                     raise StockError(f"{path.name} 的 {y.coordinate} 是公式，没有计算结果；用 Excel 打开保存一次再导入")
-            grid.append([x.value for x in a])
-    else:
-        raise StockError(f"只能读 .xlsx 和 .csv：{path.name}；旧的 .xls 请先另存为 .xlsx")
+            out.append([x.value for x in a])
+        return out
+    raise StockError(f"只能读 .xlsx 和 .csv：{path.name}；旧的 .xls 请先另存为 .xlsx")
+
+
+def read(path: Path, sheet: str = "", known: dict[str, str] | None = None, names: dict[str, str] | None = None) -> list[dict]:
+    """读一张表：前 20 行里认得字段最多的那行当表头。"""
+    cells = grid(path, sheet)
     names, known = names or {}, known or {}
 
     def field(v) -> str:
         t = re.sub(r"[\s*＊]|[（(].*?[）)]", "", str(unsafe(v) if v is not None else ""))
         return names.get(str(v).strip() if v is not None else "", names.get(t, t))
 
-    best = max(range(min(20, len(grid))), key=lambda i: len({field(v) for v in grid[i]} & set(known)), default=None)
-    if best is None or (known and not {field(v) for v in grid[best]} & set(known)):
+    best = max(range(min(20, len(cells))), key=lambda i: len({field(v) for v in cells[i]} & set(known)), default=None)
+    if best is None or (known and not {field(v) for v in cells[best]} & set(known)):
         raise StockError(f"{path.name} 没有认得的表头；可用列：{'、'.join(known)}，别的列名用 --map 对应")
-    head = [field(v) for v in grid[best]]
+    head = [field(v) for v in cells[best]]
     twice = {h for h in head if h in known and head.count(h) > 1}
     if twice:
         raise StockError(f"{path.name} 有重复的列：{'、'.join(twice)}")
     out = []
-    for n, line in enumerate(grid[best + 1:], best + 2):
+    for n, line in enumerate(cells[best + 1:], best + 2):
         row = {h: text_of(v) for h, v in zip(head, line) if h in known or not known}
         if any(row.values()):
             out.append(row | {"_行": n})

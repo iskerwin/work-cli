@@ -37,7 +37,7 @@ while true; do
     _ui_fzf_keys blu ↵ 执行 ⇥ 分组 ^N 采购 ^R 入库 ^L 领用 ^T 退库 ^Y 付款 ^F 查库存 ^Z 冲销
     keys=$REPLY
     _ui_fzf_keys cyn '^/' 预览
-    picked=$(print -r -- "$rows" | fzf "${_ui_fzf_opts[@]}" --height=100% --delimiter=$'\t' --with-nth=2 \
+    picked=$(print -r -- "$rows" | fzf "${_ui_fzf_opts[@]}" --exact --height=100% --delimiter=$'\t' --with-nth=2 \
         --input-label="$title" --list-label="$keys" --preview-label="$REPLY" \
         --preview="$self preview {1}" --preview-window='right,50%,wrap,<100(down,50%,wrap)' \
         --bind="load:transform-input-label($self label)" \

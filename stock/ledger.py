@@ -594,6 +594,8 @@ def opening(db: Db, lines: list[dict], owner: str = "", location: str = "", date
         qty, pack, factor = master.quantity(db, it, x.get("数量") or str(len(serials) or ""))
         price = base.price(x.get("单价"))
         value = base.amount(qty * base.QTY // factor if factor else qty, price)  # 数量按箱写时，单价也是每箱的
+        if not factor and not x.get("分段"):
+            pack, factor = master.natural_pack(db, it, qty)
         kind, est = "期初", x.get("暂估") in ("是", "1", "true", "暂估")
         if own["kind"] == "客户":
             if price:

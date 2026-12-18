@@ -263,5 +263,11 @@ def quantity(db: Db, it: sqlite3.Row, text: str, batch: sqlite3.Row | None = Non
     return got, name, factor
 
 
+def natural_pack(db: Db, it: sqlite3.Row, qty: int) -> tuple[str, int | None]:
+    """分段物品按米写数量、又比整包装长时，按它唯一的包装分段：1525 米是 5 箱，不是一整根。"""
+    packs = db.all("SELECT * FROM pack WHERE item_id=?", it["id"])
+    return (packs[0]["name"], packs[0]["factor"]) if it["tracking"] == "分段" and len(packs) == 1 and qty > packs[0]["factor"] else ("", None)
+
+
 def fmt(db: Db, it, qty: int) -> str:
     return f"{base.q(qty)} {it['unit']}"

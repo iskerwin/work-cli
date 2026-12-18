@@ -372,6 +372,8 @@ def show(db: Db, text: str) -> dict:
     """按编号、条码、序列号或名称看详情：单据、物品、库存行、批次、设备、供应商、项目。"""
     text = text.strip()
     code = text.removeprefix("stock:seg:").upper()
+    if s := db.one("SELECT * FROM scan WHERE code=?", code):
+        return {"类型": "识别", "单号": s["code"], "种类": s["kind"], "状态": s["state"] if db.get("doc", s["doc_id"])["status"] == "有效" else "已冲销", "原件": s["path"], "方式": s["engine"], "内容": json.loads(s["data"]), "原文": s["text"][:2000]}
     if doc := db.one("SELECT * FROM doc WHERE no=?", code):
         return document(db, doc)
     if s := db.one("SELECT s.id, s.item_id FROM stock s LEFT JOIN serialno n ON n.item_id=s.item_id AND n.serial=s.serial WHERE s.code=? OR (s.serial<>'' AND (s.serial=? OR n.device=?)) ORDER BY s.qty DESC, s.id DESC", code, text, text):
@@ -384,8 +386,6 @@ def show(db: Db, text: str) -> dict:
         return {"类型": "批次", "编号": b["code"], "物品": f"{it['code']} {title(it)}", "来源": b["source"], "入库单": db.get("doc", b["doc_id"])["no"], "数量": q(b["qty"]), "金额": m(b["value"]) + ("（暂估）" if b["estimated"] else ""),
                 "单价": base.p(base.unit_price(b["value"], b["qty"])), "换算": f"1 {b['pack']} = {q(b['factor'])} {it['unit']}" if b["factor"] else "", "质保到": b["warranty_until"] or "",
                 "现存": [x for x in stock_rows(db, {"item": it["code"]}) if x["批次"] == b["code"]]}
-    if s := db.one("SELECT * FROM scan WHERE code=?", code):
-        return {"类型": "识别", "编号": s["code"], "种类": s["kind"], "状态": s["state"], "原件": s["path"], "方式": s["engine"], "内容": json.loads(s["data"]), "原文": s["text"][:2000]}
     for table in ("project", "supplier", "location", "company"):
         if x := db.one(f"SELECT * FROM {table} WHERE name=?", text):
             out = {"类型": master.LABEL[table]} | master.show(db, table, x)

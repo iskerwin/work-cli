@@ -340,6 +340,8 @@ def receive(db: Db, no: str, lines: list[dict], location: str = "", project: str
         serials = [s for s in (a.get("序列号") or "").replace("；", ";").split(";") if s]
         if a.get("数量"):
             qty, pack, fac = master.quantity(db, it, a["数量"], own)
+            if not fac and not a.get("分段"):
+                pack, fac = master.natural_pack(db, it, qty)
         elif serials:
             qty, pack, fac = len(serials) * base.QTY, "", None
         else:

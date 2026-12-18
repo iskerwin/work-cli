@@ -121,9 +121,8 @@ def read(path: Path) -> dict:
     if path.stat().st_size > LIMIT:
         raise StockError(f"{path.name} 超过 50 MB")
     if kind in (".xlsx", ".xlsm", ".csv"):
-        rows = [[str(v) for k, v in r.items() if k != "_行"] for r in excel.read(path)]
-        table = excel.read(path, known={v: "" for v in HEADS.values()}, names=HEADS)
-        return {"engine": "Excel", "text": "\n".join(" ".join(r) for r in rows), "codes": [], "rows": [{k: v for k, v in r.items() if k != "_行"} for r in table]}
+        rows = [[excel.text_of(v) for v in r] for r in excel.grid(path)]
+        return {"engine": "Excel", "text": "\n".join(" ".join(filter(None, r)) for r in rows), "codes": [], "rows": _grid(rows)}
     if kind == ".docx":
         text, grid = _docx(path)
         return {"engine": "Word", "text": text, "codes": [], "rows": _grid(grid)}
@@ -137,7 +136,7 @@ def read(path: Path) -> dict:
 
 
 def _grid(grid: list[list[str]]) -> list[dict]:
-    """Word 表格：认得「品名、数量」的那行是表头，往下到空行或合计为止。"""
+    """Excel 和 Word 表格：认得「品名、数量」的那行是表头，往下到空行或合计为止。"""
     out, head = [], None
     for r in grid:
         names = [HEADS.get(re.sub(r"[\s*]|[（(].*?[）)]", "", c), "") for c in r]
