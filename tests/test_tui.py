@@ -100,3 +100,54 @@ def test_numbered_menu_without_fzf(work, project, answers, monkeypatch, capsys):
     answers += ['1', '1', 'q']  # 选第 1 台，动作 1（查看），退出
     assert tui.menu(work) == 0
     assert '烟感' in capsys.readouterr().out
+
+
+def test_real_fzf_screen_opens_lists_devices_and_quits(work, project):
+    """在伪终端里真的打开 fzf 界面：看到设备，^G 列出全部新建和日常入口，两次 Esc 退出（退出码 0）。"""
+    import fcntl
+    import os
+    import pty
+    import re
+    import select
+    import struct
+    import sys
+    import termios
+    import time
+
+    if not tui.fzf_ready():
+        pytest.skip('没有 zsh 或 fzf 0.58+')
+    assert run('add', project, '--set', '设备类型=摄像机', '--set', '设备序列号=QATEST01', '-y') == 0
+    env = {k: v for k, v in os.environ.items() if not k.startswith('FZF_')} | {'TERM': 'xterm-256color'}
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execvpe(sys.executable, [sys.executable, '-m', 'device'], env)
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 160, 0, 0))
+
+    def read(seconds):
+        out, end = b'', time.time() + seconds
+        while time.time() < end:
+            if select.select([fd], [], [], 0.2)[0]:
+                try:
+                    out += os.read(fd, 65536)
+                except OSError:
+                    break
+        return re.sub(r'\x1b\[[0-9;?<>=]*[a-zA-Z]', '', out.decode(errors='replace'))
+
+    try:
+        screen = read(6)
+        assert 'QATEST01' in screen and '待入库' in screen
+        os.write(fd, b'\x07')
+        n = len(tui.GLOBAL_ACTS)
+        assert f'{n}/{n}' in read(4)
+        os.write(fd, b'\x1b')
+        time.sleep(1)
+        os.write(fd, b'\x1b')
+        read(3)
+        done, status = os.waitpid(pid, os.WNOHANG)
+        assert done == pid and os.WEXITSTATUS(status) == 0
+        pid = 0
+    finally:
+        if pid:
+            os.kill(pid, 9)
+            os.waitpid(pid, 0)
+        os.close(fd)
