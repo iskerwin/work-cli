@@ -49,6 +49,14 @@ def commands(top: argparse.ArgumentParser) -> dict:
     for name, p in sub.choices.items():
         marks = [f"[{x.metavar or x.dest}]" if x.nargs in ("?", "*") else f"<{x.metavar or x.dest}>" for x in p._actions if not x.option_strings]
         out.append(_node(f"device {name}", "device", help_of[name], p, " ".join([f"device {name}", *marks])))
+        # 动作是第一个参数的（platform export、ledger collect）：每个动作也算一个子命令。point、backup 的动作在项目之后，
+        # 按 can 的规则（插入到第一个占位符为止）写不成子命令，留在命令本身的说明里
+        action = p._actions and next((x for x in p._actions if x.dest == '动作' and getattr(x, 'words', None)), None)
+        positional = [x for x in p._actions if not x.option_strings]
+        if action and positional and positional[0] is action:
+            rest = marks[1:]
+            for word, desc in action.words.items():
+                out.append({**_node(f"device {name} {word}", f"device {name}", desc, p, ' '.join([f'device {name} {word}', *rest])), 'help': ''})
     return {"version": 1, "commands": out, "moved": MOVED}
 
 
