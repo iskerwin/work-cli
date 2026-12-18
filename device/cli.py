@@ -59,7 +59,22 @@ FIELD = {'系统': '智慧消防或弱电智能化', '设备类型': '如 烟感
          '安装状态': '是否装在现场', '平台状态': '消防平台入库情况', '验收状态': '是否验收', '验收日期': 'YYYY-MM-DD',
          '来源': '设备从哪来', '交接记录编号': '领用、退回的交接单号（以后对接 stock）', '备注': '其他说明',
          '设备模型（设备侧）': '平台的设备模型', '所属项目（设备侧）': '平台里的所属项目', 'IMSI码': 'SIM 卡的 IMSI',
-         '网络类型': '如 NB-IoT、4G', '设备生产时间': 'YYYY-MM-DD', 'IP地址': '网络信息表', '凭据引用': 'vault 里的条目名（不写密码）'}
+         '网络类型': '如 NB-IoT、4G', '设备生产时间': 'YYYY-MM-DD', 'IP地址': '网络信息表', '凭据引用': 'vault 里的条目名（不写密码）',
+         # 消防平台、网络信息的其他列
+         '数据中台': '平台的数据中台', '设备3C证书编号': '3C 证书编号', '设备批次': '厂家批次', '出库服务商': '出库的服务商',
+         '设备验证码': '摄像头等的验证码', '摄像头接入协议': '如 GB28181', '入库日期': 'YYYY-MM-DD', '入库说明': '入库时的说明',
+         '子网掩码': '如 255.255.255.0', '网关': '默认网关', 'VLAN': 'VLAN 号', '交换机端口': '接在哪台交换机哪个口',
+         '管理协议': '怎么登录管理', '管理端口': '管理端口号', '管理账号': '账号名（不写密码）',
+         # 批量、材料、合同、点位
+         '数量': '批量、材料的数量', '单位': '如 台、个、米', '名称': '材料名称', '规格型号': '材料或合同项的规格',
+         '用途': '材料用在哪', '状态': '材料或点位的状态', '产品名称': '合同清单的产品名称', '合同数量': '合同里的数量',
+         '序号': '合同清单的序号（默认自动）', '点位名称': '点位叫什么', '主机号': '消防主机号', '回路点位': '平台的回路点位编码',
+         # 设备安装记录（照片批次）
+         '入库状态': '安装记录里的入库情况', '待核对': '核对说明（留空表示已核实）'}
+# 取值固定的字段：-h 和 Tab 逐项说明
+VALUES = {**{k: v for k, v in lb.CHOICES.items() if k in FIELD}, '管理协议': lb.PROTOCOLS,
+          '状态': {**{k: f'材料：{v}' for k, v in lb.MATERIAL_STATE.items()}, **{k: f'点位：{v}' for k, v in lb.POINT_STATE.items()}},
+          '入库状态': {'待入库': '还没上传平台', '无需入库': '离线或弱电设备，不上平台', '入库失败': '平台返回失败，待重试'}}
 HOSTS: dict[str, str] = {}
 
 
@@ -100,7 +115,7 @@ class Parser(argparse.ArgumentParser):
         for x in self._actions:
             if getattr(x, 'fields', None):
                 text += f'\n{x.option_strings[0]} 可写的字段\n' + '\n'.join(f'  {ui.pad(k, 20)}{v}' for k, v in x.fields.items()) + '\n'
-                for name, table in lb.CHOICES.items():
+                for name, table in VALUES.items():
                     if name in x.fields:
                         text += f'\n{name}= 可选\n' + '\n'.join(f'  {ui.pad(k, 16)}{v}' for k, v in table.items()) + '\n'
             if getattr(x, 'keys', None):
@@ -171,7 +186,7 @@ def parser() -> Parser:
     c.add_argument('--batch-name', metavar='批次名', help='指定安装批次名称（默认项目内相对路径）')
     c.add_argument('--project-name', metavar='平台项目', help='指定平台里的所属项目（设备侧）')
     c.add_argument('--template', type=Path, metavar='模板文件', help='指定平台入库模板（取下拉选项）')
-    c.add_argument('--set', action='append', metavar='字段=值', help='补充整批设备的字段（单台修改请用 device edit）')
+    c.add_argument('--set', action='append', metavar='字段=值', help='补充整批设备的字段（单台修改请用 device edit）').fields = FIELD
     g = c.add_mutually_exclusive_group()
     g.add_argument('--model', choices=list(CHANNEL), metavar='渠道', help='指定读图渠道（默认取设置，发送前先确认张数）').words = CHANNEL
     g.add_argument('--from-read', type=Path, metavar='识别结果目录', help='复用旧版 read 的本地识别结果，不发送照片')
@@ -181,7 +196,7 @@ def parser() -> Parser:
     c.add_argument('项目', help='项目目录或名称')
     c.words('动作', words=POINT_ACTION, metavar='动作', nargs='?', default='list', help='要做的事（默认 list）')
     c.add_argument('点位', nargs='?', help='点位编号（import 时为点位导入表）')
-    c.add_argument('--set', action='append', metavar='字段=值', help='点位字段（可重复，如 点位名称=一层走廊）')
+    c.add_argument('--set', action='append', metavar='字段=值', help='点位字段（可重复，如 点位名称=一层走廊）').fields = FIELD
     c.add_argument('--device', action='append', metavar='设备编号', help='link、unlink 的设备')
     use(c)
     c = cmd('install', write)
@@ -202,7 +217,7 @@ def parser() -> Parser:
     c.add_argument('--template', type=Path, metavar='模板文件', help='指定平台入库模板')
     c.add_argument('--project-name', metavar='平台项目', help='指定平台里的所属项目（设备侧）')
     c.add_argument('--batch-name', metavar='批次名', help='指定安装批次名称')
-    c.add_argument('--set', action='append', metavar='字段=值', help='补充整批设备的字段')
+    c.add_argument('--set', action='append', metavar='字段=值', help='补充整批设备的字段').fields = FIELD
     c.add_argument('--device', action='append', metavar='设备编号', help='只导出指定设备（可重复）')
     g = c.add_mutually_exclusive_group()
     g.add_argument('--model', choices=list(CHANNEL), metavar='渠道', help='指定读图渠道（照片来源时）').words = CHANNEL

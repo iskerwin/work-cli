@@ -157,3 +157,26 @@ def test_import_never_guesses_between_companies_with_the_same_project_name(work,
     code, text = run('platform', 'import', sheet, '-n', capsys=capsys)
     # ONE 回到乙的清单（按标识），TWO 的项目「测试」有同名项目，不猜
     assert code == 2 and '先给所有项目建清单' in text, text
+
+
+def test_collect_fills_a_project_name_the_ledger_left_empty(work, ledger, capsys):  # 旧 test_lists：同名
+    wb = load_workbook(ledger)
+    wb[xl.LEDGER_SHEET].cell(3, LEDGER_COLS.index('项目名称') + 1).value = None
+    wb.save(ledger)
+    lists_with(work, '广州_测试', DEVICES)
+    code, text = run('ledger', 'collect', '-n', capsys=capsys)
+    assert code == 0 and '项目名称：空 → 测试' in text, text
+    assert run('ledger', 'collect', '-y') == 0
+    assert ledger_rows(group(work) / '智慧消防设备台账_v1.1.xlsx')[ONE['IMEI码']]['项目名称'] == '测试'
+
+
+def test_split_keeps_what_else_an_empty_list_holds_and_never_replaces_a_backup(work, ledger):  # 旧 test_lists：同名
+    project = group(work) / '广州_测试'
+    assert run('add', project, '--kind', '合同', '--set', '产品名称=液位表', '--set', '合同数量=2', '-y') == 0
+    old = project / '旧版本'
+    old.mkdir()
+    (old / '项目设备清单_空模板.xlsx').write_text('an earlier backup')
+    assert run('ledger', 'split', '-y') == 0
+    b = lb.ListBook.open(project, create=False)
+    assert [r['产品名称'] for r in b.rows(lb.CONTRACT)] == ['液位表'] and len(b.devices()) == 2
+    assert (old / '项目设备清单_空模板.xlsx').read_text() == 'an earlier backup' and len(list(old.iterdir())) == 1

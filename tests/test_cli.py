@@ -54,7 +54,7 @@ def test_fixed_values_are_described_in_help_and_completion():
             action = next((x for x in p._actions if flag in x.option_strings), None)
             if action:
                 assert action.help == wording, (name, flag)
-    for k, v in lb.CHOICES.items():
+    for k, v in cli.VALUES.items():
         if k in cli.FIELD:
             assert all(f'{w}:{d}' in completion for w, d in v.items())
 
@@ -147,6 +147,13 @@ def shim(tmp_path):
     ('device add x --set ', {k: v for k, v in cli.FIELD.items() if k in ('系统', '运行状态', 'IMEI码')}),
     ('device add x --set 运行状态=', lb.RUN),
     ('device add x --set 系统=', lb.SYSTEMS),
+    ('device add x --kind 材料 --set 状态=', cli.VALUES['状态']),
+    ('device add x --kind 材料 --set 数', {'数量': cli.FIELD['数量'], '数据中台': cli.FIELD['数据中台']}),
+    ('device add x --kind 合同 --set 合同', {'合同数量': cli.FIELD['合同数量'], '合同项': cli.FIELD['合同项']}),
+    ('device point x add P1 --set 点位', {'点位名称': cli.FIELD['点位名称'], '点位编号': cli.FIELD['点位编号']}),
+    ('device edit x --set 管理协议=', lb.PROTOCOLS),
+    ('device scan x --set 入库状态=', cli.VALUES['入库状态']),
+    ('device edit x --set 平台状态=', lb.PLATFORM_STATE),
     ('device edit x --role ', cli.ROLE),
     ('device install x d ', cli.INSTALL_ACTION),
     ('device service x d ', cli.SERVICE_ACTION),

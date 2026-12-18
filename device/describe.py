@@ -109,7 +109,7 @@ def completion(top: argparse.ArgumentParser) -> str:
 
     out = ["#compdef device", "# 由 device --print-completion 生成，不要手改；改了命令后重新生成（tests 会核对）", "",
            "_device_fields() {", words("fields", cli.FIELD)]
-    for field, table in lb.CHOICES.items():
+    for field, table in cli.VALUES.items():
         if field in cli.FIELD:
             out += [words("found", table), f"  if compset -P {q(field + '=')}; then _describe -t values {q(field)} found; return; fi"]
     out += ["  if compset -P '*='; then _message 值; return; fi", "  _describe -t fields 字段 fields -S '='", "}",
