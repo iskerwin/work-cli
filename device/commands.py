@@ -1233,7 +1233,11 @@ def data_import(a, source: Path) -> int:
     name, updates, skipped, _ = legacy.incoming(source)
     if not updates:
         raise DeviceError(f'{name}没有可回填的设备' + (f'（{skipped} 行还没标「确认」）' if skipped else ''))
-    companies = [Path(a.模板).expanduser().resolve().parent.parent] if a.模板 else co.companies(ui.root(a))
+    if a.模板:  # 指定了台账：只在它所属公司里找项目清单；台账不在 <公司>/01_客户项目/ 下时直接回填台账
+        given = Path(a.模板).expanduser().resolve()
+        companies = [given.parent.parent] if given.parent.name == paths.CLIENTS else []
+    else:
+        companies = co.companies(ui.root(a))
     owners, by_title = {}, {}
     for c in companies:
         reg = co.register(co.ledger_of(c))

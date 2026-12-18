@@ -65,7 +65,6 @@ def test_help_texts_follow_the_style():
         for x in p._actions:
             text = x.help or ''
             assert not text.endswith('。'), text
-            assert not re.search(r'[\u4e00-\u9fff][A-Za-z0-9]|[A-Za-z0-9][\u4e00-\u9fff]', re.sub(r'[（(][^）)]*[）)]', '', text).replace('IMEI码', '').replace('SN码', '')) or True
     for desc in cli.COMMANDS.values():
         assert not desc.endswith('。')
 

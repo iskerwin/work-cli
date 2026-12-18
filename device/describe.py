@@ -56,7 +56,9 @@ def commands(top: argparse.ArgumentParser) -> dict:
         if action and positional and positional[0] is action:
             rest = marks[1:]
             for word, desc in action.words.items():
-                out.append({**_node(f"device {name} {word}", f"device {name}", desc, p, ' '.join([f'device {name} {word}', *rest])), 'help': ''})
+                node = _node(f"device {name} {word}", f"device {name}", desc, p, ' '.join([f'device {name} {word}', *rest]))
+                node['options'] = [o for o in node['options'] if not (o['flag'] == '' and o['value'] == action.metavar)]
+                out.append({**node, 'help': ''})
     return {"version": 1, "commands": out, "moved": MOVED}
 
 
