@@ -8,7 +8,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 
-from . import DeviceError, journal, listbook as lb, photos, platform, records as rec, rules, ui, vision, xl
+from . import DeviceError, journal, listbook as lb, ocr, photos, platform, records as rec, rules, ui, vision, xl
 from .journal import Plan
 
 
@@ -16,18 +16,36 @@ def channel_of(a, project: Path) -> str:
     return getattr(a, 'model', None) or rules.settings(project).get('读图渠道') or 'claude'
 
 
-def _local_facts(folder: Path, names: list[str]) -> list[dict]:
-    """不发送照片：EXIF 时间、GPS（参考），本机有 zbarimg 时读条码里的 IMEI。"""
+def _local_facts(folder: Path, names: list[str], local: dict[str, ocr.Reading]) -> list[dict]:
+    """不发送照片：本地识别出的疑似编号（待人工确认）、EXIF 时间、GPS（参考）。一张照片里有多个疑似 IMEI 时不猜，留给人。"""
     out = []
     for name in names:
         item = photos.local(folder / name)
-        devices = []
-        for code in photos.barcodes(folder / name):
-            if xl.imei_ok(code):
-                devices.append({'IMEI码': code})
+        r = local.get(name)
+        found = r.candidates() if r else {}
+        devices, note = [], ''
+        if r is None or r.error:
+            note = f'本地识别失败：{r.error}' if r else '本机没有本地识别，未读编号'
+        elif len(found.get('IMEI码', [])) > 1 or len(found.get('设备序列号', [])) > 1:
+            note = f'{rec.SUSPECT}：一张照片里有多个疑似编号（{"、".join(v for vs in found.values() for v in vs)}），请人工指定'
+        elif found:
+            devices = [{k: vs[0] for k, vs in found.items()}]
+            note = f'{rec.SUSPECT}：本地识别的疑似编号（{r.engine}），核对铭牌后用 edit --set 待核对= 清掉这条'
         out.append({'file': name, '类型': '铭牌' if devices else '其他', '拍摄时间': item.taken, 'gps': item.gps,
-                    '水印原文': '', '项目名称': '', '备注': '本地预检，未识别铭牌' if not devices else '条码', 'devices': devices})
+                    '水印原文': '', '项目名称': '', '备注': note, 'devices': devices})
     return out
+
+
+def _cross_check(readings: list[dict], local: dict[str, ocr.Reading]) -> None:
+    """模型读数与本地识别对照：本地在同一张照片里读到校验位正确、但模型没给的 IMEI，标待人工确认，不自动改。"""
+    for fact in readings:
+        r = local.get(fact['file'])
+        if not r or r.error:
+            continue
+        seen = {d.get('IMEI码') for d in fact.get('devices', []) if d.get('IMEI码')}
+        extra = [x for x in r.candidates().get('IMEI码', []) if x not in seen]
+        if extra and fact.get('devices'):
+            fact['备注'] = '；'.join(filter(None, [fact.get('备注'), f'{rec.SUSPECT}：本地识别还读到 IMEI {"、".join(extra)}，与模型读数不一致']))
 
 
 def scan(a, folder: Path, project: Path, rows, state, cfg, options) -> list[dict] | None:
@@ -48,16 +66,21 @@ def scan(a, folder: Path, project: Path, rows, state, cfg, options) -> list[dict
     for item in items:
         for issue in item.issues:
             print(f'  {item.name}：{issue}')
-    tools = photos.ocr_tools()
-    print(f'  本地条码、文字识别：{"、".join(tools) if tools else "本机没有 zbarimg、tesseract，只做元数据预检"}')
     if not changed and not removed:
         return rows
+    print(f'  {ocr.describe()}')
+    local = {r.file: r for r in ocr.read([folder / n for n in changed], hashes)} if changed and ocr.engines() else {}
+    for name in changed:
+        if r := local.get(name):
+            found = r.candidates()
+            print(f'  {name}：' + (f'本地识别失败（{r.error}）' if r.error else
+                                   '疑似 ' + '，'.join(f'{k} {"、".join(v)}' for k, v in found.items()) + '（待人工确认）' if found else '本地没读到编号'))
     if getattr(a, 'from_read', None):
         facts = {f['file']: f for f in photos.saved_facts(a.from_read.expanduser().resolve(), folder)}
         readings = [facts.get(n, {'file': n, 'devices': []}) for n in changed]
         channel = '已有读数'
     elif changed and channel == 'local':
-        readings = _local_facts(folder, changed)
+        readings = _local_facts(folder, changed, local)
     elif changed:
         print(f'将把 {len(changed)} 张照片（缩到 {photos.SIDE} 像素）发送给 {channel} 识别：{"、".join(changed[:6])}'
               + ('……' if len(changed) > 6 else ''))
@@ -67,6 +90,7 @@ def scan(a, folder: Path, project: Path, rows, state, cfg, options) -> list[dict
         if not ui.go(a, f'发送 {len(changed)} 张照片给 {channel}'):
             return None
         readings = vision.read([folder / n for n in changed], channel, options)
+        _cross_check(readings, local)
     else:
         readings = []
     if {p.name: photos.digest(p) for p in photos.photos(folder)} != hashes:

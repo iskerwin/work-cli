@@ -35,6 +35,7 @@ IDENT = ('IMEI码', '设备序列号', '资产编号', 'MAC地址', '条码编�
 LINK_HEAD = ('照片', '角色', '记录号', '确认', '依据', '水印原文', '拍摄时间', 'GPS（参考）', '项目名称', '识别备注', '读图渠道')
 NEAR_MINUTES = 120  # 近景和铭牌的拍摄时间相差多少分钟内才推测是同一台
 CLASH = '标识冲突'  # 待核对里有这几个字的行，核实（删掉这条说明）前不导出、不登记
+SUSPECT = '待人工确认'  # 本地识别出的疑似编号、或与本地识别不一致的读数，同样核实后才导出
 
 
 def empty_state() -> dict:
@@ -348,8 +349,9 @@ def merge_links(state: dict, auto: list[dict]) -> None:
 
 
 def blocked(row: dict) -> bool:
-    """标识冲突还没核实：不进入库表，不登记进项目清单。"""
-    return CLASH in (row.get('待核对') or '')
+    """标识冲突或疑似编号还没核实：不进入库表，不登记进项目清单。核实后用 edit --set 待核对= 清掉说明。"""
+    note = row.get('待核对') or ''
+    return CLASH in note or SUSPECT in note
 
 
 def device_label(row: dict) -> str:

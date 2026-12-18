@@ -12,6 +12,8 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv('DEVICE_OUTPUT', str(tmp_path / 'Outputs'))
     monkeypatch.delenv('DEVICE_ROOT', raising=False)
     monkeypatch.delenv('DEVICE_VISION_CMD', raising=False)
+    monkeypatch.setenv('DEVICE_OCR_CACHE', str(tmp_path / 'ocr-cache'))
+    monkeypatch.setenv('DEVICE_OCR_DISABLE_VISION', '1')  # 默认不编译 Vision；test_ocr 里单独打开
     return tmp_path
 
 

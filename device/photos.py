@@ -88,20 +88,6 @@ def precheck(folder: Path) -> tuple[list[Local], list[list[str]]]:
     return items, [names for names in groups.values() if len(names) > 1]
 
 
-def ocr_tools() -> dict[str, str]:
-    """本机可用的条码和文字识别工具（只检测，不安装）。"""
-    return {name: path for name in ('zbarimg', 'tesseract') if (path := shutil.which(name))}
-
-
-def barcodes(path: Path) -> list[str]:
-    """用本机 zbarimg 读条码；没有这个工具时返回空。"""
-    tool = shutil.which('zbarimg')
-    if not tool:
-        return []
-    done = subprocess.run([tool, '--quiet', '--raw', str(path)], capture_output=True, text=True, check=False, timeout=60)
-    return [line.strip() for line in done.stdout.splitlines() if line.strip()]
-
-
 def jpeg(path: Path) -> bytes:
     """长边缩到 SIDE 的 JPEG；HEIC 先用 sips 转。"""
     from PIL import Image, ImageOps
