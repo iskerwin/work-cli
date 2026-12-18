@@ -96,7 +96,7 @@ def the_list(project: Path, given: Path | None = None) -> Path | None:
         return given.expanduser().resolve()
     found = where(project)
     if len(found) > 1:
-        raise DeviceError(f'{project.name} 里有 {len(found)} 份有效的项目设备清单，先确认用哪份（--list <路径>）：\n'
+        raise DeviceError(f'{project.name} 里有 {len(found)} 份有效的项目设备清单，先确认用哪份（--use <路径>）：\n'
                           + '\n'.join(f'  {p}' for p in found))
     return found[0] if found else None
 
