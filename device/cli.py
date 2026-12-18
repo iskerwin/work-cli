@@ -107,7 +107,8 @@ class Parser(argparse.ArgumentParser):
                 text += f'\n{x.option_strings[0]} 可设的键\n' + '\n'.join(f'  {ui.pad(k, 16)}{v}' for k, v in x.keys.items()) + '\n'
             if hasattr(x, 'words'):
                 flag = x.option_strings[0] if x.option_strings else f'<{x.metavar or x.dest}>'
-                rows = '\n'.join(f'  {ui.pad(k, 16)}{v}' for k, v in x.words.items())
+                wide = max(16, *(ui.width(k) + 2 for k in x.words))
+                rows = '\n'.join(f'  {ui.pad(k, wide)}{v}' for k, v in x.words.items())
                 text += f'\n{flag} 可选\n{rows}\n'
         return text
 
