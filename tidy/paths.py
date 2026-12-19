@@ -5,6 +5,7 @@ import ctypes
 import errno
 import fcntl
 import hashlib
+import json
 import os
 import stat
 from pathlib import Path
@@ -97,19 +98,23 @@ def digest(p: Path) -> str:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def contents(p: Path) -> dict[str, list[int]]:
+    """目录里的每一项：相对路径 → [inode, 大小, 修改时间]；子目录只记 inode。不含访达打开过就会改的 .DS_Store。"""
+    out = {}
+    for d, dirs, files in os.walk(p, onerror=_raise):
+        for n in {*dirs, *files} - {".DS_Store"}:
+            st = os.lstat(os.path.join(d, n))
+            rel = os.path.relpath(os.path.join(d, n), p)
+            out[rel] = [st.st_ino, -1, 0] if stat.S_ISDIR(st.st_mode) else [st.st_ino, st.st_size, st.st_mtime_ns]
+    return out
+
+
 def fingerprint(p: Path) -> dict:
     """一项现在的样子。文件含内容指纹；目录是里面所有东西的清单（名字、inode、大小、时间）。"""
     st = os.lstat(p)
     out = {"dev": st.st_dev, "ino": st.st_ino, "mode": stat.S_IFMT(st.st_mode)}
     if stat.S_ISDIR(st.st_mode):
-        h = hashlib.sha256()
-        for d, dirs, files in os.walk(p, onerror=_raise):
-            dirs.sort()
-            for n in sorted({*dirs, *files} - {".DS_Store"}):  # 访达打开过就会改它
-                s = os.lstat(os.path.join(d, n))
-                size = "-" if stat.S_ISDIR(s.st_mode) else f"{s.st_size}:{s.st_mtime_ns}"
-                h.update(f"{os.path.relpath(os.path.join(d, n), p)}\0{s.st_ino}\0{size}\n".encode(errors="surrogateescape"))
-        return out | {"tree": h.hexdigest()}
+        return out | {"tree": hashlib.sha256(json.dumps(sorted(contents(p).items())).encode()).hexdigest()}
     out |= {"size": st.st_size, "mtime": st.st_mtime_ns, "ctime": st.st_ctime_ns}
     if stat.S_ISREG(st.st_mode) and not dataless(st) and st.st_size <= HASH_LIMIT:
         out["sha"] = digest(p)

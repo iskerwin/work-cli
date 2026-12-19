@@ -9,3 +9,6 @@ tidy/protect.py -> docs/设计.md#上层保护
 tidy/journal.py -> docs/设计.md#记录
 tidy/ai.py -> README.md#用模型
 tidy/default.toml -> README.md#设置
+tidy/journal.py -> README.md#命令
+tidy/filing.py -> docs/设计.md#清理的依据
+tests/*.py -> docs/验收.md

@@ -81,7 +81,15 @@ def lock() -> Iterator[None]:
         yield
 
 
+def _lines(op: dict) -> list[str]:
+    try:
+        return (_root() / op["id"] / "steps.log").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+
+
 def _save(op: dict) -> None:
+    op["logged"] = len(_lines(op))  # 日志到这一行为止已经算进 op.json
     f = _root() / op["id"] / "op.json"
     tmp = f.with_name("op.json.new")
     with tmp.open("w", encoding="utf-8") as out:
@@ -109,18 +117,62 @@ def _open(title: str, scopes: list[str], items: list[Item]) -> dict:
 
 class _Log:
     def __init__(self, op: dict):
-        self.f = (_root() / op["id"] / "steps.log").open("a", encoding="utf-8")
+        self.f = (_root() / op["id"] / "steps.log").open("a+b")
+        if self.f.tell():  # 上次断电时最后一行可能没写完：另起一行，别把新的接在后面
+            self.f.seek(-1, os.SEEK_END)
+            if self.f.read(1) != b"\n":
+                self.f.write(b"\n")
 
     def __call__(self, what: str, n: int, more: dict | None = None) -> None:
-        self.f.write(json.dumps([what, n, more or {}], ensure_ascii=False) + "\n")
+        self.f.write((json.dumps([what, n, more or {}], ensure_ascii=False) + "\n").encode("utf-8", "backslashreplace"))
         self.f.flush()
         os.fsync(self.f.fileno())
 
 
-def _do(s: dict) -> dict:
-    """做一步，返回做完的样子。"""
+# 做过的目录移动都记着「里面该有什么」（inside）。同一次操作后来在里面做的改动跟着更新，
+# 所以和现在对不上的，一定是这次操作以外的改动。
+
+def _shift(op: dict, n: int, frm: str, to: str) -> None:
+    """第 n 步把 frm 变到 to（新建目录时 frm 是空的，收回时 to 是空的）：更新其他目录的 inside。"""
+    s = op["steps"][n]
+    for m, other in enumerate(op["steps"]):
+        if m == n or other["state"] != "完成" or "inside" not in other:
+            continue
+        at, inside = str(_now_at(other["path"], op["steps"][m + 1:])), other["inside"]
+
+        def rel(p: str, at: str = at) -> str:
+            return p[len(at) + 1:] if p.startswith(at + "/") else ""
+
+        a, b = rel(frm), rel(to)
+        got = {k[len(a):]: inside.pop(k) for k in list(inside) if k == a or k.startswith(a + "/")} if a else {}
+        if b and not got:  # 从外面移进来的，或新建的
+            was = s.get("after") or s.get("was") or {}
+            got = {"": [s["made"], -1, 0] if s["kind"] == "mkdir" else [was["ino"], -1, 0] if "inside" in s else [was["ino"], was["size"], was["mtime"]]}
+            got |= {"/" + k: v for k, v in s.get("inside", {}).items()}
+        if b:
+            inside |= {b + k: v for k, v in got.items()}
+
+
+def _note(op: dict, what: str, n: int, more: dict) -> None:
+    """一步有了结果：更新 op。执行时和从日志恢复时都走这里，两边不会算得不一样。"""
+    s = op["steps"][n]
+    if what == "完成":
+        s |= more | {"state": "完成"}
+        if s["kind"] == "move" or s.get("made"):
+            _shift(op, n, s["source"], s["path"])
+    elif what == "恢复好":
+        s["state"] = "完成"
+        _shift(op, n, more["to"], more["from"])
+    elif what in ("退回", "已撤销"):
+        _shift(op, n, more["from"], more["to"])
+        s |= {"state": what, "back": [more["from"], more["to"]], "back_at": more["at"]}
+
+
+def _do(s: dict, log: Callable[[dict], None]) -> dict:
+    """做一步，返回做完的样子。log 在动手前把目录里现有的东西记进日志。"""
     path = Path(s["path"])
     if s["kind"] == "mkdir":
+        log({})
         if path.is_dir() and not path.is_symlink():
             return {"made": 0}  # 同一次里别的项已经建了
         return {"made": paths.mkdir(path)}
@@ -128,21 +180,24 @@ def _do(s: dict) -> dict:
     # 目录的内容在开工前已统一核对过（这之后里面的文件可能刚被同一次操作改了名），这里只认是不是同一个目录
     if why := paths.changed(src, {**s["was"], "tree": None} if "tree" in s["was"] else s["was"]):
         raise TidyError(f"预览之后{why}：{src}")
+    inside = {"inside": paths.contents(src)} if "tree" in s["was"] else {}
+    log(inside)
     paths.move(src, path, s["was"]["ino"])
-    return {"after": {**s["was"], "ctime": os.lstat(path).st_ctime_ns} if "ctime" in s["was"] else s["was"]}
+    return inside | {"after": {**s["was"], "ctime": os.lstat(path).st_ctime_ns} if "ctime" in s["was"] else s["was"]}
 
 
-def _back(s: dict) -> str:
-    """退回一步；退不了时说明原因。"""
-    if s["kind"] == "mkdir":
-        if s.get("made"):
-            paths.rmdir(Path(s["path"]), s["made"])
-        return ""
-    try:
-        paths.move(Path(s["path"]), Path(s["source"]), s["was"]["ino"])
-    except (TidyError, OSError) as e:
-        return str(e)
-    return ""
+def _back(op: dict, n: int, log: _Log, done: str) -> None:
+    """退回第 n 步，按它现在的位置来：上级目录改过名、没有一起退回的，就在改名后的目录里退。"""
+    s, later = op["steps"][n], op["steps"][n + 1:]
+    at = str(_now_at(s["path"], later))
+    more = {"from": at, "to": str(_now_at(s["source"], later)) if s["kind"] == "move" else "", "at": store.instant()}
+    log("撤销", n, more)
+    if s["kind"] == "move":
+        paths.move(Path(at), Path(more["to"]), s["was"]["ino"])
+    elif s.get("made") and not paths.rmdir(Path(at), s["made"]) and paths.lexists(Path(at)):
+        return  # 里面还有东西：留着，下次撤销再收
+    log(done, n, more)
+    _note(op, done, n, more)
 
 
 def apply(title: str, items: list[Item], scopes: list[str], check: Callable[[Item], str] = lambda _: "",
@@ -156,27 +211,25 @@ def apply(title: str, items: list[Item], scopes: list[str], check: Callable[[Ite
         bad: list[tuple[Item, str]] = []
         stale = {i: why for i, it in enumerate(items) for s in it.moves if "tree" in s.was and (why := paths.changed(Path(s.source), s.was))}
         for i, it in enumerate(items):
-            mine = [(n, s) for n, s in enumerate(op["steps"]) if s["item"] == i]
-            finished: list[tuple[int, dict]] = []
+            mine = [n for n, s in enumerate(op["steps"]) if s["item"] == i]
             try:
                 if i in stale:
                     raise TidyError(f"预览之后{stale[i]}：{it.src}")
                 if why := check(it):
                     raise TidyError(why)
-                for n, s in mine:
-                    log("开始", n)
-                    s |= _do(s) | {"state": "完成"}
-                    log("完成", n, {k: s[k] for k in ("made", "after") if k in s})
-                    finished.append((n, s))
+                for n in mine:
+                    more = _do(op["steps"][n], lambda x, n=n: log("开始", n, x))
+                    log("完成", n, {k: v for k, v in more.items() if k != "inside"})
+                    _note(op, "完成", n, more)
                 ok.append(it)
             except (TidyError, OSError) as e:
                 stuck = []
-                for n, s in reversed(finished):
-                    if why := _back(s):
-                        stuck.append(why)
-                    else:
-                        s["state"] = "退回"
-                        log("退回", n)
+                for n in reversed(mine):
+                    if op["steps"][n]["state"] == "完成":
+                        try:
+                            _back(op, n, log, "退回")
+                        except (TidyError, OSError) as x:
+                            stuck.append(str(x))
                 bad.append((it, str(e) + (f"（没能退回：{'；'.join(stuck)}）" if stuck else "")))
         op["status"] = "完成" if not bad else "部分完成" if any(s["state"] == "完成" for s in op["steps"]) else "没有执行"
         _save(op)
@@ -200,28 +253,27 @@ def recover() -> list[str]:
 
 def _replay(op: dict) -> None:
     doing = None
-    try:
-        lines = (_root() / op["id"] / "steps.log").read_text(encoding="utf-8").splitlines()
-    except OSError:
-        lines = []
-    for line in lines:
+    for line in _lines(op)[op.get("logged", 0):]:
         try:
             what, n, more = json.loads(line)
         except ValueError:
             continue  # 断电时没写完的最后一行
-        doing = (what, n) if what in ("开始", "撤销") else None
-        if what in ("完成", "退回", "已撤销"):
-            op["steps"][n] |= more | {"state": what}
+        if what in ("开始", "撤销", "恢复"):
+            doing = (what, n, more)
+            continue
+        _note(op, what, n, (doing[2] if doing and doing[1] == n else {}) | more)
+        doing = None
     if doing is None:
         return
-    what, s = doing[0], op["steps"][doing[1]]
+    what, n, more = doing
+    s = op["steps"][n]
     if s["kind"] == "mkdir":
         if what == "开始" and Path(s["path"]).is_dir():  # 说不准是不是自己建的：留着，撤销时不收
-            s |= {"made": 0, "state": "完成"}
+            _note(op, "完成", n, {"made": 0})
         return
-    at = Path(s["path"] if what == "开始" else s["source"])  # 正在往哪里移
-    if store.ident(at) == (s["was"]["dev"], s["was"]["ino"]) and key(at.name) in {key(n) for n in os.listdir(at.parent)}:
-        s |= {"after": s["was"], "state": "完成" if what == "开始" else "已撤销"}
+    at = Path({"开始": s["path"], "撤销": more.get("to"), "恢复": more.get("from")}[what])  # 正在往哪里移
+    if store.ident(at) == (s["was"]["dev"], s["was"]["ino"]) and key(at.name) in {key(x) for x in os.listdir(at.parent)}:
+        _note(op, {"开始": "完成", "撤销": "已撤销", "恢复": "恢复好"}[what], n, more | ({"after": s["was"]} if what == "开始" else {}))
 
 
 def operations() -> list[dict]:
@@ -258,34 +310,82 @@ def _now_at(path: str, later: list[dict]) -> Path:
     return p
 
 
+def _inside(s: dict, at: Path) -> str:
+    """目录现在和做完时相比多了、少了、改了什么；没变是空的。"""
+    if "inside" not in s:
+        return "没有记下当时的内容，认不出后来的改动"
+    try:
+        now = paths.contents(at)
+    except OSError:
+        return "有内容读不了"
+    was = s["inside"]
+    for what, names in (("多了", now.keys() - was.keys()), ("少了", was.keys() - now.keys()), ("改过", {k for k in now.keys() & was.keys() if now[k] != was[k]})):
+        if names:
+            return f"里面{what} {min(names)}" + (f" 等 {len(names)} 项" if len(names) > 1 else "")
+    return ""
+
+
+def _blocked(op: dict, n: int, bad: dict[int, str]) -> str:
+    """第 n 步现在为什么退不回去；能退是空的。bad 是已知退不了、会留在原处的步骤。"""
+    s, later = op["steps"][n], op["steps"][n + 1:]
+    at, home = _now_at(s["path"], later), _now_at(s["source"], later)
+    was = s.get("after") or s["was"]
+    if why := paths.changed(at, {**was, "tree": None} if "tree" in was else was) or (_inside(s, at) if "tree" in was else ""):
+        other = next((o for o in operations() if o["time"] > op["time"] and any(
+            x["kind"] == "move" and x["state"] == "完成" and any(Path(p).is_relative_to(at) for p in (x["source"], x["path"])) for x in o["steps"])), None)
+        return f"{at} 之后{why}" + (f"（操作 {other['id']} 动过，先撤销它）" if other else "")
+    if not home.parent.is_dir():
+        return f"原来的目录不在了：{home.parent}"
+    if paths.lexists(home) and store.ident(home) != store.ident(at):
+        # 同一次里后一步放到这里的，会先退走（升版：旧的先移走，新的再放进来）
+        leaves = any(x["kind"] == "move" and x["state"] == "完成" and m not in bad and _now_at(x["path"], op["steps"][m + 1:]) == home
+                     for m, x in enumerate(op["steps"]) if m > n)
+        return "" if leaves else f"原位置已有别的文件：{home}"
+    return ""
+
+
 def conflicts(op: dict) -> dict[int, str]:
-    """哪几步现在退不回去，为什么。步骤序号 → 原因。"""
-    out: dict[int, str] = {}
-    newer = [o for o in operations() if o["time"] > op["time"]]
-    for n, s in enumerate(op["steps"]):
-        if s["state"] != "完成" or s["kind"] != "move":
-            continue
-        later = op["steps"][n + 1:]
-        at, home = _now_at(s["path"], later), _now_at(s["source"], later)
-        # 同一项里后一步会先腾出位置（升版：旧的先移走，新的再放进来）
-        filled = any(x["kind"] == "move" and x["state"] == "完成" and x["path"] == s["source"] for x in later)
-        was = s.get("after") or s["was"]
-        if "tree" in was:
-            why = "" if store.ident(at) == (was["dev"], was["ino"]) else "已不在或换过"
-        else:
-            why = paths.changed(at, was)
-        if why:
-            other = next((o for o in newer if any(x["kind"] == "move" and x["state"] == "完成" and Path(x["source"]) == at for x in o["steps"])), None)
-            out[n] = f"{at} 之后{why}" + (f"（操作 {other['id']} 动过，先撤销它）" if other else "")
-        elif not home.parent.is_dir():
-            out[n] = f"原来的目录不在了：{home.parent}"
-        elif not filled and paths.lexists(home) and store.ident(home) != store.ident(at):
-            out[n] = f"原位置已有别的文件：{home}"
-    return out
+    """哪几步现在退不回去，为什么。步骤序号 → 原因。一项里有一步退不了，整项都不退。"""
+    moves = [n for n, s in enumerate(op["steps"]) if s["kind"] == "move" and s["state"] == "完成"]
+    own: dict[int, str] = {}
+    while True:
+        items = {op["steps"][n]["item"] for n in own}
+        bad = own | {n: f"同一项里的另一步退不回去：{op['steps'][n]['path']}" for n in moves if n not in own and op["steps"][n]["item"] in items}
+        new = {n: why for n in moves if n not in bad and (why := _blocked(op, n, bad))}
+        if not new:
+            return bad
+        own |= new
+
+
+def returns(op: dict, bad: dict[int, str]) -> list[tuple[str, str]]:
+    """撤销会退回哪些：(现在的位置, 退回到哪里)。"""
+    steps = op["steps"]
+    stay = [s | {"state": "完成" if m in bad else ""} for m, s in enumerate(steps)]
+    return [(str(_now_at(s["path"], steps[n + 1:])), str(_now_at(s["source"], stay[n + 1:])))
+            for n, s in enumerate(steps) if s["kind"] == "move" and s["state"] == "完成" and n not in bad]
+
+
+def _in_place(op: dict) -> int:
+    return sum(s["kind"] == "move" and s["state"] == "完成" for s in op["steps"])
+
+
+def _again(op: dict, gone: list[int], log: _Log) -> list[str]:
+    """一项退到一半退不下去：把已经退的几步重新做好，不留半截。返回做不回去的原因。"""
+    for n in reversed(gone):
+        s = op["steps"][n]
+        more = {"from": s["back"][0], "to": s["back"][1]}
+        log("恢复", n, more)
+        try:
+            paths.move(Path(more["to"]), Path(more["from"]), s["was"]["ino"])
+        except (TidyError, OSError) as e:
+            return [f"只退了一半：{e}"]
+        log("恢复好", n)
+        _note(op, "恢复好", n, more)
+    return []
 
 
 def undo(op_id: str) -> tuple[int, list[str]]:
-    """从后往前退回 → (退回几个, [没能退回的原因])。后来改过的、位置被占的留着不动，其余照退。"""
+    """从后往前一项一项退回 → (退回几个, [没能退回的原因])。后来改过的、位置被占的留着不动，其余照退；处理好原因可以再撤销一次。"""
     with lock():
         recover()
         op = find(op_id)
@@ -295,25 +395,27 @@ def undo(op_id: str) -> tuple[int, list[str]]:
         why = list(bad.values())
         op["status"] = "撤销中"
         _save(op)
-        log, count = _Log(op), 0
-        for n in range(len(op["steps"]) - 1, -1, -1):
-            s = op["steps"][n]
-            if s["state"] != "完成" or n in bad:
-                continue
-            log("撤销", n)
-            if got := _back(s):
-                why.append(got)
-                continue
-            s["state"] = "已撤销"
-            log("已撤销", n)
-            count += s["kind"] == "move"
-        op["status"] = "部分撤销" if why else "已撤销"
+        log, steps = _Log(op), op["steps"]
+        stay, before = {steps[n]["item"] for n in bad}, _in_place(op)
+        for i in sorted({s["item"] for s in steps} - stay, reverse=True):
+            gone: list[int] = []
+            try:
+                for n in [n for n, s in enumerate(steps) if s["item"] == i and s["state"] == "完成"][::-1]:
+                    if steps[n]["kind"] == "move" and (now := _blocked(op, n, {})):  # 动手前再看一眼
+                        raise TidyError(now)
+                    _back(op, n, log, "已撤销")
+                    if steps[n]["state"] == "已撤销" and steps[n]["kind"] == "move":
+                        gone.append(n)
+            except (TidyError, OSError) as e:
+                why += [str(e), *_again(op, gone, log)]
+        left = undoable(op)
+        op["status"] = "部分撤销" if left else "已撤销"
         op["undone"] = store.instant()
         _save(op)
-        if not why:
+        if not left:
             with store.write() as con:
                 con.execute("DELETE FROM decision WHERE op = ?", (op_id,))
-        return count, why
+        return before - _in_place(op), why
 
 
 def moved_since(when: str) -> list[tuple[Path, Path]]:
@@ -324,6 +426,6 @@ def moved_since(when: str) -> list[tuple[Path, Path]]:
             if s["kind"] == "move" and s["state"] in ("完成", "已撤销") and op["time"] > when:
                 out.append((op["time"], Path(s["source"]), Path(s["path"])))
         for s in reversed(op["steps"]):
-            if s["kind"] == "move" and s["state"] == "已撤销" and op.get("undone", "") > when:
-                out.append((op["undone"], Path(s["path"]), Path(s["source"])))
+            if s["kind"] == "move" and s["state"] == "已撤销" and s["back_at"] > when:
+                out.append((s["back_at"], Path(s["back"][0]), Path(s["back"][1])))
     return [(a, b) for _, a, b in sorted(out, key=lambda x: x[0])]

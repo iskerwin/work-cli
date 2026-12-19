@@ -597,7 +597,7 @@ def cmd_undo(a) -> int:
     if not journal.undoable(op):
         raise TidyError(f"操作 {a.id} 没有可以撤销的改动（{op['status']}）")
     bad = journal.conflicts(op)
-    back = [(s["path"], s["source"]) for n, s in enumerate(op["steps"]) if s["kind"] == "move" and s["state"] == "完成" and n not in bad]
+    back = journal.returns(op, bad)
     data = {"编号": a.id, "操作": op["title"], "退回": [{"从": x, "到": y} for x, y in back], "不能退回": list(bad.values())}
     if not a.json:
         for x, y in back:
@@ -761,7 +761,7 @@ def parser() -> Parser:
     c.add_argument("--remove", metavar="编号", type=int, help="删除一条规则（不动文件）")
     c = cmd("history")
     c.add_argument("id", metavar="编号", nargs="?", help="操作编号（不写则列出最近的）")
-    c = cmd("undo", write, more="之后又改过的文件、原位置被占的不退回，其余照退。")
+    c = cmd("undo", write, more="之后又改过的文件、里面有新增或改动的目录、原位置被占的不退回，其余照退。处理好后可以再撤销一次。")
     c.add_argument("id", metavar="编号", nargs="?", help="操作编号（不写则列出可以撤销的）")
     cmd("daily", write)
     cmd("weekly")
