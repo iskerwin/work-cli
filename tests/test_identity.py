@@ -9,7 +9,27 @@ import pytest
 import seam
 from conftest import content, create, in_vault
 
-from vault import actions, cli, image, system
+from vault import VaultError, actions, cli, image, system
+
+
+def test_eject_rechecks_after_retry_delay(home, monkeypatch):
+    """第一次推出未成功，等待期间另一个挂载复用了设备号。"""
+    mine = image.Attached("/dev/test", "/dev/tests1", home / "vol", True, 100)
+    current = mine
+    attempts = []
+
+    def remount(_):
+        nonlocal current
+        current = replace(mine, process=101)
+
+    with monkeypatch.context() as m:
+        m.setattr(image, "attached", lambda _: current)
+        m.setattr(image, "_on_device", lambda _: True)
+        m.setattr(image.time, "sleep", remount)
+        m.setattr(system, "run", lambda *a, **kw: attempts.append(current.process))
+        with pytest.raises(VaultError, match="挂载和刚才不一样"):
+            image.eject(home / "库.dmg", mine)
+    assert attempts == [100]
 
 
 def attach(path, at):

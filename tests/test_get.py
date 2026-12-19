@@ -59,7 +59,11 @@ def test_list_shows_names_only(filled, js, capfd):
         capfd.readouterr()
         assert cli.main(list(args)) == code
         out, err = capfd.readouterr()
-        return out or err
+        if code == 0:
+            assert "输入映像口令" not in out
+            assert "输入映像口令" in err
+            return out
+        return out + err
 
     out = run("list")
     assert out.splitlines() == ["甲公司/核心交换机/a.txt", "甲公司/核心交换机/子/.隐藏", "甲公司/核心交换机/子/空/", "甲公司/核心交换机/子/空文件"]

@@ -160,6 +160,10 @@ def eject(image: Path, mine: Attached) -> None:
     以系统的映像列表为准：detach 报错但已经推出的也算成功。"""
     for n in range(EJECT_TRIES + 1):
         now = attached(image)
+        if n and now is not None and n < EJECT_TRIES:
+            # 等待期间设备号可能给了别的卷，不能拿等待前的清单去推出。
+            time.sleep(1)
+            now = attached(image)
         if now is None and mine.mount and _on_device(mine):
             raise VaultError(f"系统清单里没有这个映像，但它的卷还挂着，没有再推出：{mine.mount}")
         if now is None:
@@ -172,8 +176,6 @@ def eject(image: Path, mine: Attached) -> None:
             raise VaultError(f"映像的挂载和刚才不一样了（被移动过，或推出后又被打开），没有推出：{now.mount or now.disk}\n内容可能仍处于解锁状态，请自己检查")
         if n == EJECT_TRIES:
             raise VaultError(f"推不出映像，内容仍处于解锁状态：{now.mount or now.disk}\n关掉正在用它的程序，再运行 vault close（没有强制推出）")
-        if n:
-            time.sleep(1)
         if target := now.disk if leaving else mine.device or mine.disk:
             system.run([system.HDIUTIL, "detach", target], own_group=True)
 

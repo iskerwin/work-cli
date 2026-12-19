@@ -4,7 +4,7 @@ import socket
 import subprocess
 
 import pytest
-from conftest import content, in_vault
+from conftest import content, create, in_vault
 
 from vault import actions, image, system, tree
 
@@ -90,6 +90,16 @@ def test_refuses_links_special_files_and_nesting(vault, secret, run, home, calls
     refused(secret, "硬链接", "--trash")
     refused(home / "没有", "原件不在")
     assert in_vault(vault) == {} and calls() == []
+
+
+def test_refuses_another_volume_inside_the_source(vault, secret, run, home):
+    other = create(home / "别的.dmg")
+    subprocess.run(["hdiutil", "attach", str(other), "-nobrowse", "-mountpoint", str(secret / "挂")], check=True, capture_output=True)
+    try:
+        assert "另一个卷" in run("add", secret, "x", "-y", code=2)
+    finally:
+        subprocess.run(["hdiutil", "detach", str(secret / "挂")], check=True, capture_output=True)
+    assert in_vault(vault) == {}
 
 
 def test_a_link_inside_the_vault_is_not_followed(vault, opened, secret, run, home):
