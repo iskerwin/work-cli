@@ -6,9 +6,11 @@
 
 ```sh
 uv sync
-uv run tidy            # 终端里是选择界面，别处只显示现状
-uv run tidy sort -n    # 看看有什么要归位
+uv run tidy            # 终端里是选择界面，上方是现状和下一步；不在终端时只显示这两样
+uv run tidy sort -n    # 第一次用先看看有什么要归位
 ```
+
+看现状只读 tidy 自己的记录，不翻资料目录。
 
 ## 命令
 
@@ -20,11 +22,19 @@ uv run tidy sort -n    # 看看有什么要归位
 | `tidy ask` | 回答待定问题：`tidy ask 3 place`、`tidy ask 3 keep`、`tidy ask 3 --to 目录` |
 | `tidy find 词…` | 按名字找文件。`--type 表格`、`--since 7d`、`--open`、`--reveal`、`--index 编号` |
 | `tidy dupes` | 按内容查重，只看不动。`--quarantine 文件` 收走指明的一份 |
-| `tidy keep <文件>` | 固定名字或位置，整理时跳过 |
-| `tidy rules` | 查看、删除学到的规则 |
+| `tidy keep <文件>` | 固定名字或位置，整理时跳过。`--remove` 取消固定，不写文件则列出 |
+| `tidy rules` | 查看学到的规则。`--remove 编号` 删除一条，不能撤销 |
 | `tidy history`、`tidy undo` | 查看和撤销。之后改过的文件、里面有新增或改动的目录留着不动，处理好再撤销一次 |
 
-`-n` 仅预览，`-y` 跳过确认，`--json` 输出 JSON。退出码：0 完成，1 有没做成的（`find` 是没找到），2 出错，3 没有执行（缺确认），130 取消。
+会改东西的命令都先列预览再问，包括 `keep` 和 `rules --remove`。`-n` 仅预览，`-y` 跳过确认（该核对的照样核对），`--json` 输出 JSON、不提问。脚本里用 `keep`、`rules --remove` 要加 `-y`，以前不用。
+
+退出码：0 完成或仅预览，1 有没做成的（`find` 是没找到），2 出错，3 没有执行（不在终端又没加 `-y`，或回答了不执行），130 取消（^C）。
+
+例外：
+
+- `sort`、`rename` 加 `-n` 不动资料，但会更新 tidy 自己的记录（方案编号、待定问题、上次清点，和认出的手动改名）：`--only 编号` 要用到。
+- 定时任务用的 `tidy daily` 不加 `-y` 就是预览，返回 0；`tidy weekly` 只出建议，从不移动文件。
+- `--model` 要亲手输入「发送」，`-y` 不能代替。
 
 ## 范围
 

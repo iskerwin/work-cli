@@ -13,7 +13,7 @@ from pathlib import Path
 from . import TidyError, ai, archive, config, describe, dupes, external, filing, find, journal, learn, manual, paths, preview, protect, rename, store
 from .config import Config, Scope
 
-NOT_RUN = 3  # 只预览、没有执行（缺确认）
+NOT_RUN = 3  # 没有执行（缺确认，或回答了不执行）
 COMMANDS = {
     "sort": "整理散落或放错位置的文件",
     "rename": "按命名规则重命名文件",
@@ -22,11 +22,25 @@ COMMANDS = {
     "find": "按名称查找文件（默认在 Work 中）",
     "dupes": "按内容查找重复文件（只看不动）",
     "keep": "固定文件的名字或位置",
-    "rules": "查看学到的归位规则",
+    "rules": "查看或删除学到的归位规则",
     "history": "查看操作记录",
     "undo": "撤销一次操作",
 }
 GROUPS = [("整理", ["sort", "rename", "archive", "ask"]), ("查找", ["find", "dupes"]), ("设置", ["keep", "rules"]), ("记录", ["history", "undo"])]
+# -h 和 --describe-commands 共用
+EXAMPLES = {
+    "": ["tidy", "tidy sort -n", "tidy find 验收单"],
+    "sort": ["tidy sort -n", "tidy sort --only 3 --only 5", "tidy sort --scope downloads --quarantine"],
+    "rename": ["tidy rename -n", "tidy rename --scope documents", "tidy rename --root custom=~/Documents/资料 -n"],
+    "archive": ["tidy archive ~/Downloads/验收单.docx --to ~/Documents/资料 -n", "tidy archive ~/Downloads/验收单.docx --to ~/Documents/资料 --new-version"],
+    "ask": ["tidy ask", "tidy ask 3 place", "tidy ask 3 --to ~/Documents/资料"],
+    "find": ["tidy find 滨江 验收", "tidy find 报价 --type 表格 --since 7d", "tidy find 验收单 --reveal --index 1"],
+    "dupes": ["tidy dupes ~/Downloads", "tidy dupes --quarantine ~/Downloads/报价单副本.xlsx -n"],
+    "keep": ["tidy keep", "tidy keep ~/Documents/资料/合同.docx --mode name", "tidy keep ~/Documents/资料/合同.docx --remove -n"],
+    "rules": ["tidy rules", "tidy rules --remove 2 -n"],
+    "history": ["tidy history", "tidy history --json"],
+    "undo": ["tidy undo", "tidy undo 20261219-101500 -n"],
+}
 HIDDEN = {"daily": "每天的命名检查（定时任务用）", "weekly": "每周的归位建议（定时任务用）", "preview": "预览一个文件（内部用）"}
 SCOPES = {"work": "工作资料（iCloud 的 Work，可用 TIDY_WORK 指定）", "documents": "个人资料（文稿）", "downloads": "下载", "desktop": "桌面", "all": "全部范围"}
 CHOICE = {"place": "放到建议的位置", "version": "作为新版本（已有的收进 旧版本/）", "keep": "保持原样，以后不再问", "clean": "移到隔离区（可撤销）",
@@ -86,13 +100,13 @@ def agree(a: argparse.Namespace, question: str) -> bool:
 
 
 def refuse(a: argparse.Namespace, data: dict) -> int:
-    """没有执行时的收尾。"""
+    """没有执行时的收尾：-n 返回 0；没有确认（不在终端又没加 -y，或回答不执行）返回 3。"""
     if a.json:
         dump(data | {"已执行": False})
     elif a.dry_run:
         out("（仅预览，没有执行）")
     else:
-        out("没有执行；确认无误后加 -y", err=True)
+        out("没有执行" if tty() else "没有执行：不在终端里，确认无误后加 -y", err=True)
     return 0 if a.dry_run else NOT_RUN
 
 
@@ -522,16 +536,32 @@ def cmd_keep(a) -> int:
     for p in found:
         if cfg.of(p) is None:
             raise TidyError(f"不在任何范围里：{p}")
+    modes = ("name", "place") if a.mode == "all" else (a.mode,)
+    kept = {m: store.kept(m) for m in ("name", "place")}
+    if a.remove:
+        todo = [p for p in found if any(store.ident(p) in k for k in kept.values())]
+    else:
+        todo = [p for p in found if any(store.ident(p) not in kept[m] for m in modes)]
+    what = "取消固定（不动文件）" if a.remove else store.KEEP[a.mode]
+    data = {"文件": [str(p) for p in found], "方式": "取消" if a.remove else a.mode, "将改": [str(p) for p in todo]}
+    if not todo:
+        dump(data | {"已执行": False}) if a.json else out("没有要改的：" + ("都没有固定过" if a.remove else "已经固定了"))
+        return 0
+    if not a.json:
+        for p in todo:
+            out(f"  {tilde(p)}：{what}")
+    if not agree(a, f"{'取消固定' if a.remove else '固定'}这 {len(todo)} 个？"):
+        return refuse(a, data)
     with journal.lock(), store.write() as con:
-        for p in found:
+        for p in todo:
             if a.remove:
                 store.unkeep(con, p)
             else:
                 store.keep(con, p, a.mode, "你指定的")
     if a.json:
-        dump({"文件": [str(p) for p in found], "方式": "取消" if a.remove else a.mode})
+        dump(data | {"已执行": True})
     else:
-        out("✓ " + ("已取消固定" if a.remove else store.KEEP[a.mode]) + "：" + "、".join(p.name for p in found))
+        out(f"✓ {'已取消固定' if a.remove else '已固定'} {len(todo)} 个" + ("" if a.remove else "；取消：tidy keep <文件> --remove"))
     return 0
 
 
@@ -539,11 +569,19 @@ def cmd_rules(a) -> int:
     cfg = config.load()
     got = store.rules()
     if a.remove is not None:
-        if a.remove not in {r[0] for r in got}:
-            raise TidyError(f"没有规则 {a.remove}")
+        rule = next((r for r in got if r[0] == a.remove), None)
+        if rule is None:
+            raise TidyError(f"没有规则 {a.remove}；tidy rules 查看编号")
+        _, word, folder, support = rule
+        data = {"删除": a.remove, "规则": {"含": word, "目录": str(folder), "依据": support}}
+        if not a.json:
+            out(f"  删除规则 {a.remove}：名字含「{word}」→ {tilde(folder)}（文件不动，删除后不能撤销）")
+        if not agree(a, "删除这条规则？"):
+            return refuse(a, data)
         with journal.lock(), store.write() as con:
-            con.execute("DELETE FROM rule WHERE id = ?", (a.remove,))
-        dump({"删除": a.remove}) if a.json else out("✓ 已删除这条规则（文件不动）")
+            if not con.execute("DELETE FROM rule WHERE id = ? AND word = ? AND folder = ?", (a.remove, word, str(folder))).rowcount:
+                raise TidyError(f"规则 {a.remove} 刚才变了，没有删除；tidy rules 重新查看")
+        dump(data | {"已执行": True}) if a.json else out("✓ 已删除这条规则（文件不动）")
         return 0
     if a.json:
         dump([{"编号": n, "含": w, "目录": str(f), "依据": s, "可用": learn.allowed(cfg, f)} for n, w, f, s in got])
@@ -606,7 +644,7 @@ def cmd_undo(a) -> int:
             out(f"  ✗ {why}", err=True)
     if not back:
         dump(data | {"已执行": False}) if a.json else out("都不能撤销，没有改动", err=True)
-        return 1
+        return 0 if a.dry_run else 1
     if not agree(a, f"退回这 {len(back)} 个？"):
         return refuse(a, data)
     count, why = journal.undo(a.id)
@@ -666,6 +704,29 @@ def status_lines(s: dict) -> list[str]:
     return rows + [f"! 操作 {x} 上次中断了：tidy history {x} 查看，tidy undo {x} 退回" for x in s["中断的操作"]]
 
 
+def next_step(s: dict) -> tuple[str, str]:
+    """最该先做的一件事：能直接运行的命令和原因。"""
+    if s["中断的操作"]:
+        return f"tidy undo {s['中断的操作'][0]}", "退回上次中断的操作（先列预览再问）"
+    if not s["范围"]:
+        return "TIDY_WORK=<目录> tidy sort -n", f"临时指定资料目录；长期使用写进 {tilde(config.config_file())}"
+    if s["待定问题"]:
+        return "tidy ask", "回答待定问题"
+    if s["归位建议"]:
+        return "tidy sort", "按建议归位（先列预览再问）"
+    if s["清理建议"]:
+        return "tidy sort --quarantine", "将清理建议移到隔离区（先列预览再问）"
+    if not s["上次分析"]:
+        return "tidy sort -n", "第一次使用：看看有什么要归位，不移动文件"
+    return "tidy sort --new -n", "没有要处理的；有新文件时重新分析"
+
+
+def home_lines(s: dict) -> list[str]:
+    """不带参数时的现状和下一步，选择界面也用它。"""
+    command, why = next_step(s)
+    return [*status_lines(s), f"下一步    {command}  {why}"]
+
+
 # ── 参数 ──────────────────────────────────────────
 
 ARG_ERRORS = [(r"^argument ([^:]+): ", r"\1："), (r"invalid choice: (.+?) \(choose from (.*)\)", r"没有 \1；可选：\2"), (r"invalid int value: (.*)", r"要写数字，不是 \1"),
@@ -684,7 +745,13 @@ class Parser(argparse.ArgumentParser):
         raise TidyError(f"{message}\n用法见 {self.prog} -h")
 
     def format_help(self) -> str:
-        return re.sub(r"^(参数|选项|命令):$", r"\1", super().format_help().replace("usage: ", "用法：", 1), flags=re.M)
+        text = super().format_help().replace("usage: ", "用法：", 1)
+        name = self.prog.partition(" ")[2]
+        if not name:  # 命令按用途分组
+            groups = "\n".join(f"{title}\n" + "".join(f"  {n:<9} {COMMANDS[n]}\n" for n in names) for title, names in GROUPS)
+            text = re.sub(r"^命令:\n(?:[ ]+.*\n)+", lambda _: groups, text, flags=re.M)
+        text = re.sub(r"^(参数|选项):$", r"\1", text, flags=re.M)
+        return text if name in HIDDEN else f"{text.rstrip()}\n\n示例\n" + "".join(f"  {x}\n" for x in EXAMPLES[name])
 
 
 def words(action: argparse.Action, table: dict[str, str], title: str = "") -> argparse.Action:
@@ -701,10 +768,12 @@ def parser() -> Parser:
     write.add_argument("-n", "--dry-run", action="store_true", help="仅预览改动，不执行")
     write.add_argument("-y", "--yes", action="store_true", help="跳过确认，直接执行")
     top = Parser(prog="tidy", parents=[common], description="tidy：整理文件：归位、命名、查找、查重",
-                 epilog="不带参数进入选择界面；不在终端时只显示现状。改动都先列出预览，非交互时需加 -y 才执行；退出码 3 表示没有执行。\n"
+                 epilog="不带参数进入选择界面；不在终端时只显示现状和下一步。\n"
+                        "改动都先列出预览再问：-n 仅预览，-y 跳过确认（仍会核对）；不在终端又没加 -y 时不执行。\n"
                         "从不删除文件：清理只移到隔离区，可以撤销。\n"
+                        "退出码：0 完成或仅预览，1 有没做成的或没找到，2 出错，3 没有执行（缺确认），130 取消。\n"
                         "设置：~/.config/tidy-cli/config.toml，记录：~/.local/state/tidy-cli。\n"
-                        "--describe、--describe-commands 供 can 读取，--print-completion 输出 zsh 补全。")
+                        "--describe、--describe-commands 供 can 读取，--print-completion [zsh] 输出补全。")
     sub = top.add_subparsers(dest="command", metavar="<命令>", title="命令", parser_class=Parser)
 
     def cmd(name: str, *parents, more: str = "") -> Parser:
@@ -753,12 +822,12 @@ def parser() -> Parser:
     c.add_argument("folders", metavar="目录", nargs="*", help="要查找的目录（默认 Work、文稿、下载、桌面）")
     c.add_argument("--quarantine", metavar="文件", action="append", help="将指定的重复文件移到隔离区（可重复，需有另一份相同的）")
     scope(c, "Work、文稿、下载、桌面")
-    c = cmd("keep")
+    c = cmd("keep", write)
     c.add_argument("files", metavar="文件", nargs="*", help="要固定的文件或目录（不写则列出已固定的）")
     words(c.add_argument("--mode", metavar="方式", choices=list(store.KEEP), default="all", help="指定固定方式（默认 all）"), store.KEEP)
     c.add_argument("--remove", action="store_true", help="取消固定（不动文件）")
-    c = cmd("rules")
-    c.add_argument("--remove", metavar="编号", type=int, help="删除一条规则（不动文件）")
+    c = cmd("rules", write)
+    c.add_argument("--remove", metavar="编号", type=int, help="删除一条规则（不动文件，不能撤销）")
     c = cmd("history")
     c.add_argument("id", metavar="编号", nargs="?", help="操作编号（不写则列出最近的）")
     c = cmd("undo", write, more="之后又改过的文件、里面有新增或改动的目录、原位置被占的不退回，其余照退。处理好后可以再撤销一次。")
@@ -794,7 +863,8 @@ def main(argv: list[str] | None = None) -> int:
 
                 return tui.run()
             s = status(config.load())
-            dump(s) if a.json else out("\n".join(status_lines(s)) + "\n\n" + "\n".join(f"tidy {k:<8} {v}" for _, names in GROUPS for k, v in ((n, COMMANDS[n]) for n in names)))
+            command, why = next_step(s)
+            dump(s | {"下一步": {"命令": command, "说明": why}}) if a.json else out("\n".join(home_lines(s)))
             return 0
         return a.run(a)
     except BrokenPipeError:

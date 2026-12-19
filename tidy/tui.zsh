@@ -12,10 +12,12 @@ _ui_fzf_label grn " $1 "
 title=$REPLY
 _ui_fzf_keys blu ↵ $2 esc $3
 keys=$REPLY
+note=()
+[[ -n ${4-} ]] && note=( --header="$4" )
 rows=$(<&0)
 query=
 while true; do
-    out=$(print -r -- "$rows" | fzf "${_ui_fzf_opts[@]}" --no-history --height=100% --delimiter=$'\t' --with-nth=2.. \
+    out=$(print -r -- "$rows" | fzf "${_ui_fzf_opts[@]}" "${note[@]}" --no-history --height=100% --delimiter=$'\t' --with-nth=2.. \
         --query="$query" --print-query --input-label="$title" --list-label="$keys")
     (( $? <= 1 )) || exit 130
     query=${out%%$'\n'*}

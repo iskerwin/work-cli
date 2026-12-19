@@ -7,6 +7,8 @@ import zipfile
 import pytest
 from conftest import tree
 
+from tidy import cli
+
 OLD = time.time() - 3 * 86400
 
 
@@ -165,7 +167,12 @@ def test_learned_rule_works_only_after_consent(home, box, sort, tidy):
     d = sort("--new", "-y")
     assert d["完成"] == [1] and (to / "海湾控制器手册9.pdf").exists()
     n = json.loads(tidy("rules", "--json"))[0]["编号"]
-    tidy("rules", "--remove", n)
+    for args, code in ((["-n"], 0), (["-n", "-y"], 0), ([], 3)):
+        assert "控制器手册" in tidy("rules", "--remove", n, *args, code=code)
+    assert json.loads(tidy("rules", "--remove", n, "--json", code=3))["已执行"] is False and len(json.loads(tidy("rules", "--json"))) == 1
+    tidy("rules", "--remove", n + 1, "-y", code=2)  # -y 仍然核对
+    d = json.loads(tidy("rules", "--remove", n, "-y", "--json"))
+    assert d["删除"] == n and d["已执行"] and not json.loads(tidy("rules", "--json"))
     box("海湾控制器手册8.pdf", "八")
     assert not sort("--new", "-n")["归位"]
 
@@ -180,10 +187,42 @@ def test_undone_moves_are_not_learned(home, box, tidy, sort):
 
 def test_kept_place_is_never_asked(home, box, sort, tidy):
     f = box("随便.docx")
-    tidy("keep", f, "--mode", "place")
+    tidy("keep", f, "--mode", "place", "-y")
     assert not sort("-n")["待定"]
-    tidy("keep", f, "--remove")
+    tidy("keep", f, "--remove", "-y")
     assert sort("--new", "-n")["待定"]
+
+
+def test_keep_previews_then_asks(home, base, box, put, tidy):
+    f, g = box("甲.docx", "1"), box("乙.docx", "2")
+    for args, code in ((["-n"], 0), (["-n", "-y"], 0), ([], 3)):
+        assert "名字和位置都不动" in tidy("keep", f, *args, code=code)
+    assert "加 -y" in tidy("keep", f, code=3) and not json.loads(tidy("keep", f, "--json", code=3))["已执行"]
+    assert not (home / ".local").exists()  # 预览和没确认都不建记录
+    d = json.loads(tidy("keep", f, "--mode", "name", "-y", "--json"))
+    assert d["已执行"] and d["文件"] == [str(f)] and [x["方式"] for x in json.loads(tidy("keep", "--json"))] == ["name"]
+    assert "已经固定" in tidy("keep", f, "--mode", "name")  # 没有要改的就不问
+    assert json.loads(tidy("keep", f, g, "-n", "--json"))["将改"] == [str(f), str(g)]  # 名字固定了，位置还没有
+    assert "都没有固定过" in tidy("keep", g, "--remove")
+    tidy("keep", f, "--remove", "-n")
+    assert json.loads(tidy("keep", "--json"))
+    tidy("keep", f, "--remove", "-y")
+    assert json.loads(tidy("keep", "--json")) == []
+    tidy("keep", put(base / "外/丙.docx"), "-y", code=2), tidy("keep", home / "Downloads/没有.docx", "-y", code=2)  # -y 仍然核对
+
+
+def test_answering_no_and_cancel(home, box, tidy, monkeypatch, capfd):
+    f = box("甲.docx")
+    monkeypatch.setattr(cli, "tty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda q="": "n")
+    assert cli.main(["keep", str(f)]) == 3 and "-y" not in "".join(capfd.readouterr())
+
+    def stop(q=""):
+        raise EOFError
+    monkeypatch.setattr("builtins.input", stop)
+    assert cli.main(["keep", str(f)]) == 130 and "已取消" in capfd.readouterr().err
+    monkeypatch.setattr("builtins.input", lambda q="": "y")
+    assert cli.main(["keep", str(f)]) == 0 and "✓ 已固定 1 个" in capfd.readouterr().out
 
 
 def test_custom_scope(home, base, put, sort):

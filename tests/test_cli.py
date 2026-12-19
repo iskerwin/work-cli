@@ -5,6 +5,7 @@ import os
 import pty
 import re
 import select
+import shlex
 import shutil
 import struct
 import subprocess
@@ -153,8 +154,41 @@ def test_describe(run):
     for t in tasks:
         n = int(t["source"].rsplit(":", 1)[1])
         assert t["run"] in (ROOT / "tidy/describe.py").read_text().splitlines()[n - 1] and t["how"] == "run"
+        x = c["examples"]
+        assert x and c["effect"] and all((e == c["path"] or e.startswith(c["path"] + " ")) and "<" not in e and e in c["help"] for e in x)
+        for e in x:
+            a = cli.parser().parse_args(shlex.split(e)[1:])
+            assert c["path"] in ("tidy", f"tidy {a.command}")
+    marks = {c["path"]: (c["effect"], c["undo"]) for c in tree_["commands"]}
+    assert marks["tidy sort"] == ("move", True) and marks["tidy keep"] == marks["tidy rules"] == ("rewrite", False)
+    assert {k for k, v in marks.items() if v[0] == "read"} == {"tidy", "tidy find", "tidy history"}
     out = run("--help").stdout
     assert "--describe" in out and all(v in out for v in cli.COMMANDS.values())
+    for title, names in cli.GROUPS:
+        assert [x.split()[0] for x in out.partition(f"\n{title}\n")[2].partition("\n\n")[0].splitlines()] == names
+
+
+def test_home_says_the_next_step(run, home, put):
+    r = run()
+    assert "还没有分析过" in r.stdout and "下一步" in r.stdout and "tidy sort -n" in r.stdout and len(r.stdout.splitlines()) < 6 and "tidy archive" not in r.stdout
+    step = lambda: json.loads(run("--json").stdout)["下一步"]["命令"]  # noqa: E731
+    put(home / "Downloads/截屏2026-01-05 1.png", "图")
+    run("sort", "-n")
+    assert step() == "tidy sort"
+    put(home / "Downloads/随便.docx", "字")
+    run("sort", "--new", "-n")
+    assert step() == "tidy ask"
+    run("sort", "-y")
+    n = json.loads(run("ask", "--json").stdout)[0]["编号"]
+    run("ask", n, "keep", "-y")
+    assert step() == "tidy sort --new -n"
+
+
+def test_next_step_puts_interrupted_work_first():
+    s = {"范围": [1], "不在": {}, "中断的操作": ["20261219-101500"], "待定问题": 2, "归位建议": 1, "清理建议": 1, "上次分析": "x"}
+    assert cli.next_step(s)[0] == "tidy undo 20261219-101500"
+    assert "TIDY_WORK" in cli.next_step(s | {"中断的操作": [], "范围": []})[0]
+    assert cli.next_step(s | {"中断的操作": [], "待定问题": 0, "归位建议": 0})[0] == "tidy sort --quarantine"
 
 
 def test_help_style():
@@ -171,7 +205,7 @@ def test_help_style():
 
 
 def test_completion_is_up_to_date(run):
-    assert (ROOT / "completions/_tidy").read_text() == run("--print-completion").stdout
+    assert (ROOT / "completions/_tidy").read_text() == run("--print-completion").stdout == run("--print-completion", "zsh").stdout
 
 
 def tab(line: str, home: Path) -> str:
@@ -244,7 +278,7 @@ def number(what):
 def test_menu(play, home, put):
     f = put(home / "Downloads/随便.docx")
     before = tree(home)
-    play("")
+    assert "下一步    tidy sort -n" in play("")
     assert tree(home) == before and not (home / ".local").exists()
     play(number("sort"), "", number("ask"), 1, 3, home / "Work/甲｜A/资料", "y", "", "")
     assert (home / "Work/甲｜A/资料/随便.docx").exists() and not f.exists()
@@ -273,7 +307,7 @@ def test_fzf_really_starts(home, ui, base):
     pid, fd = pty.fork()
     if pid == 0:
         os.environ |= {"TERM": "xterm-256color", "ZSH_UI_DIR": str(folder), "PATH": f"{Path(FZF).parent}:/usr/bin:/bin"}
-        os.execv(sys.executable, [sys.executable, "-c", "from tidy import tui; print('选了', tui.choose('整理文件', ['甲 一', '乙 二'], '执行', '退出'))"])
+        os.execv(sys.executable, [sys.executable, "-c", "from tidy import tui; print('选了', tui.choose('整理文件', ['甲 一', '乙 二'], '执行', '退出', '范围 下载' + chr(10) + '下一步 试一下'))"])
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
     out, end, sent, again = b"", time.time() + 20, False, 0.0
     try:
@@ -298,4 +332,5 @@ def test_fzf_really_starts(home, ui, base):
     finally:
         os.close(fd)
         os.waitpid(pid, 0)
-    assert "选了 1" in out.decode(errors="replace")
+    text = out.decode(errors="replace")
+    assert "选了 1" in text and "范围 下载" in text and "下一步 试一下" in text

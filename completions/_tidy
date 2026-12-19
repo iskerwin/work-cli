@@ -35,7 +35,7 @@ _tidy() {
     'find:按名称查找文件（默认在 Work 中）'
     'dupes:按内容查找重复文件（只看不动）'
     'keep:固定文件的名字或位置'
-    'rules:查看学到的归位规则'
+    'rules:查看或删除学到的归位规则'
     'history:查看操作记录'
     'undo:撤销一次操作'
   )
@@ -119,13 +119,21 @@ _tidy() {
     keep) _arguments -s '(-h --help)-h[显示用法]' \
       '(-h --help)--help[显示用法]' \
       '(--json)--json[输出 JSON]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
       '*:文件:_files' \
       '(--mode)--mode[指定固定方式（默认 all）]:方式:((name\:"固定名字，改名时跳过" place\:"固定位置，不再建议归位" all\:"名字和位置都不动"))' \
       '(--remove)--remove[取消固定（不动文件）]' ;;
     rules) _arguments -s '(-h --help)-h[显示用法]' \
       '(-h --help)--help[显示用法]' \
       '(--json)--json[输出 JSON]' \
-      '(--remove)--remove[删除一条规则（不动文件）]:编号: ' ;;
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      '(--remove)--remove[删除一条规则（不动文件，不能撤销）]:编号: ' ;;
     history) _arguments -s '(-h --help)-h[显示用法]' \
       '(-h --help)--help[显示用法]' \
       '(--json)--json[输出 JSON]' \

@@ -21,16 +21,16 @@ def fzf_ready() -> bool:
     return bool(m) and (int(m[1]), int(m[2])) >= (0, 58)
 
 
-def choose(title: str, rows: list[str], do: str = "选择", back: str = "返回") -> int | None:
-    """选一行，返回序号；取消为 None。"""
-    rows = [cli.clean(r) for r in rows]
+def choose(title: str, rows: list[str], do: str = "选择", back: str = "返回", note: str = "") -> int | None:
+    """选一行，返回序号；取消为 None。note 一直显示在列表上方（现状和下一步）。"""
+    rows, note = [cli.clean(r) for r in rows], "\n".join(cli.clean(x) for x in note.split("\n"))
     if fzf_ready():
         text = "".join(f"{n}\t{r}\n" for n, r in enumerate(rows))
-        r = subprocess.run(["zsh", "-f", str(SCRIPT), title, do, back], input=text, stdout=subprocess.PIPE, text=True, check=False)
+        r = subprocess.run(["zsh", "-f", str(SCRIPT), title, do, back, note], input=text, stdout=subprocess.PIPE, text=True, check=False)
         return int(r.stdout) if r.returncode == 0 and r.stdout.strip().isdigit() else None
     show = list(range(len(rows)))
     while True:
-        print(f"\n{title}")
+        print(f"\n{title}" + (f"\n{note}\n" if note else ""))
         for n in show[:60]:
             print(f"{n + 1:>3}  {rows[n]}")
         if len(show) > 60:
@@ -113,9 +113,9 @@ ACTIONS = {
 def run() -> int:
     while True:
         cfg = config.load()
-        print("\n".join(cli.status_lines(cli.status(cfg))))
-        keys = list(ACTIONS)
-        n = choose(f"整理文件 · 待定 {len(cli.open_asks(cfg))} · 固定 {len(store.kept('name') | store.kept('place'))}", [ACTIONS[k][0] for k in keys], "执行", "退出")
+        s, keys = cli.status(cfg), list(ACTIONS)
+        n = choose(f"整理文件 · 待定 {s['待定问题']} · 固定 {len(store.kept('name') | store.kept('place'))}", [ACTIONS[k][0] for k in keys], "执行", "退出",
+                   "\n".join(cli.home_lines(s)))
         if n is None:
             return 0
         act(keys[n])

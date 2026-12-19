@@ -25,8 +25,9 @@ GONE = {
     "inbox": "desk inbox", "status": "tidy", "check": "desk check", "health": "desk health", "models": "desk models",
 }
 MOVED = {"tidy format": "tidy rename", **{f"tidy {old}": new for old, new in GONE.items()}}
+# (最多会改什么, 能不能用 tidy undo 撤销)：move 移动或改名，rewrite 只改 tidy 自己的记录；没写的只读
 EFFECT = {"sort": ("move", True), "rename": ("move", True), "archive": ("move", True), "ask": ("move", True), "dupes": ("move", True), "undo": ("move", False),
-          "keep": ("write", False), "rules": ("write", False)}
+          "keep": ("rewrite", False), "rules": ("rewrite", False)}
 
 
 def gone(argv: list[str]) -> str:
@@ -65,8 +66,11 @@ def _node(path: str, parent: str, desc: str, p: argparse.ArgumentParser, usage: 
                 "type": "int" if x.type is int else "str", "default": x.default if isinstance(x.default, str) and x.default != argparse.SUPPRESS else None,
                 "choices": list(x.choices or []), "desc": x.help or ""}
                for x in p._actions if not isinstance(x, (argparse._HelpAction, argparse._SubParsersAction))]
-    effect, undo = EFFECT.get(path.rpartition(" ")[2], ("read", False)) if parent else ("read", False)
-    return {"path": path, "parent": parent, "usage": usage, "desc": desc, "help": p.format_help(), "options": options, "examples": [], "effect": effect, "undo": undo}
+    from .cli import EXAMPLES
+
+    name = path.partition(" ")[2]
+    effect, undo = EFFECT.get(name, ("read", False))
+    return {"path": path, "parent": parent, "usage": usage, "desc": desc, "help": p.format_help(), "options": options, "examples": EXAMPLES[name], "effect": effect, "undo": undo}
 
 
 def completion(top: argparse.ArgumentParser) -> str:
