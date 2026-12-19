@@ -79,6 +79,12 @@ def show(v: Decimal | None) -> str:
     return "未知" if v is None else f"{cents(v):,.2f}"
 
 
+def show_unit(v: Decimal | None) -> str:
+    """单价：千分位，至少两位小数，有几位显示几位。"""
+    whole, _, rest = plain(v, 2).partition(".")
+    return "未知" if v is None else f"{int(whole):,}.{rest}" if not whole.startswith("-") else f"-{-int(whole):,}.{rest}"
+
+
 def percent(v: Decimal | None) -> str:
     return "未知" if v is None else plain(v * 100) + "%"
 

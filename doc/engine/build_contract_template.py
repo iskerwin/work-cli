@@ -278,7 +278,8 @@ def build_body(doc, extra_clause, kind=None):
     for i, (title, key) in enumerate(attachments):
         b.append(doc.p("Attachment", doc.run(title), bookmark=key))
         # a kind's attachment is whole paragraphs, not a blank to underline
-        b.append(doc.p("BodyText", doc.run(f"【{title}】")) if kind else doc.t("BodyText", f"[[{title}内容]]"))
+        made = kind.get("filled", {}).get(key) if kind else None  # 附件已有内容（如报价明细）
+        b.append(made(doc) if made else doc.p("BodyText", doc.run(f"【{title}】")) if kind else doc.t("BodyText", f"[[{title}内容]]"))
     return "".join(b)
 
 
@@ -464,11 +465,12 @@ def theme_xml(f):
 
 def build(out, fonts=None, values=None, kind="dotx", extra_clause=False, contract=None):
     data = {k: v[1] for k, v in FIELDS.items()}
-    title = KINDS[contract]["title"] if contract else "合同模板"
+    spec = contract if isinstance(contract, dict) else KINDS.get(contract)  # 条款表，或 contract_clauses 里的名称
+    title = spec["title"] if spec else "合同模板"
     store = dict(data)
     store.update(values or {})
     doc = Doc(data)  # 文档内缓存保持占位符：Word 打开时应从数据源刷新
-    body = build_body(doc, extra_clause, KINDS.get(contract))
+    body = build_body(doc, extra_clause, spec)
     document = f"{XML}<w:document {W_NS}><w:body>{body}{sect_body()}</w:body></w:document>"
 
     hdr = Doc(data)
