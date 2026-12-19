@@ -110,3 +110,33 @@ def test_scanned_pdf_text(run, tmp_path):
     run("convert", f, "--pdf", "图片转 PDF", "-o", tmp_path / "a.pdf", "-y")
     run("convert", tmp_path / "a.pdf", "--pdf", "识别", "-o", tmp_path / "a.txt", "-y")
     assert "888.50" in (tmp_path / "a.txt").read_text()
+
+
+@pytest.mark.parametrize("structure, tax", [("简单", "含税"), ("分项", "未税"), ("多级", "并列"), ("多表", "含税"), ("多表", "并列"), ("多级", "未税")])
+def test_every_layout_totals_the_same_in_excel(structure, tax, folder, run, js):  # noqa: F811
+    got = js("quote", "new", "结构报价", "--project", "滨江大楼", "--customer", "示例物业有限公司", "--set", f"结构={structure}", "--set", f"计税={tax}", "--set", "安装=比例=10%",
+             "--item", "名称=摄像机,单位=台,数量=7,进价=333.33,进项税率=13%,分项=设备、材料/监控", "--item", "名称=网线,单位=米,数量=381,进价=2.0123,进项税率=13%,分项=设备、材料/布线",
+             "--item", "名称=平台服务,单位=年,数量=1,进价=1000,进项税率=6%,税率=6%,分项=软件、技术服务", "-y")
+    run("finalize", got["编号"], "-y")
+    f = next(folder.glob("*定稿*.xlsx"))
+    total = Decimal(got["总价"])
+    assert any(isinstance(v, (int, float)) and Decimal(str(round(v, 6))) == total for v in cells(f)), (total, [v for v in cells(f) if isinstance(v, (int, float))])
+    assert f"{total:,.2f}" in pdf_text(f.with_suffix(".pdf"))
+    assert len(openpyxl.load_workbook(f).sheetnames) == (3 + 1 if structure == "多表" else 1)  # 设备、软件、安装各一张，加汇总
+
+
+@pytest.mark.parametrize("kind, source, formats", [("方案", ".docx", {".pdf"}), ("采购", ".xlsx", {".pdf"}), ("通知", ".docx", {".pdf"}), ("清单", ".xlsx", {".xlsx"}), ("验收", ".docx", {".docx", ".pdf"})])
+def test_final_formats(kind, source, formats, run, tmp_path):
+    f = tmp_path / f"样例{kind}{source}"
+    if source == ".docx":
+        d = Document()
+        d.add_paragraph("样例内容")
+        d.save(f)
+    else:
+        wb = openpyxl.Workbook()
+        for r in (["序号", "名称", "单位", "数量"], [1, "烟感", "只", 2]):
+            wb.active.append(r)
+        wb.save(f)
+    before = f.read_bytes()
+    run("finalize", f, "--kind", kind, "-y")
+    assert {p.suffix for p in tmp_path.glob("*定稿*")} == formats and f.read_bytes() == before
