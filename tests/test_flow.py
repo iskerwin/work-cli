@@ -80,6 +80,26 @@ def test_sort_covers_earliest_months_and_asks_about_missing_sheets(box):
     assert "没有要改的" in box.run("sort", "--until", "202611", "--no-claims", "-y")
 
 
+def test_sort_says_to_import_first_even_when_nothing_can_be_covered(box):
+    box.down.joinpath("a.xml").write_bytes(xml(1, "100.00"))
+    step = "下一步    reimb import <202611 的报销单.xlsx>"
+    assert step in box.run("collect", "-y")
+    for args in (("sort", "-y"), ("sort", "-n")):
+        out = box.run(*args)
+        assert "202611 还没导入报销表：先 reimb import" in out and "还差 1100.00 元的票" in out
+    assert step in box.run()
+    f = sheet(box.root / "202611.xlsx", ("2026-11-05", 100, "打车", "发票"))
+    box.run("import", f, "-y")
+    assert "还没导入报销表" not in box.run("sort", "-y") and "reimb import" not in box.run()
+
+
+def test_sort_names_a_month_without_a_sheet_once(box):
+    box.give((1, "1200.00"))
+    assert box.run("sort", "202611", "-n").count("还没导入报销表") == 1
+    box.run("sort", "202611", "--no-claims", "-y")
+    assert "还没导入报销表" not in box.run("sort", "202611", "-y")
+
+
 def test_sort_in_a_terminal_keeps_back_what_the_user_names(box):
     box.give((1, "1200.00"), (2, "1300.00"))
     out = box.talk("sort", "202611", say=[number(1), "没有", "y"])
@@ -286,12 +306,41 @@ def test_fixed_words_say_what_they_do(box):
     script = "".join(f'x="{x}"; eval "ws=( $x )"; print -rl -- $ws; print -- ---\n' for x in lists)
     said = subprocess.run(["zsh", "-fc", script], capture_output=True, text=True, check=True).stdout.split("---\n")[:-1]
     got = sorted([tuple(line.split(":", 1)) for line in x.splitlines()] for x in said)
-    wanted = [cli.ACTIONS, cli.SETTINGS, {"set": "修改设置"}, cli.PARTS, cli.PARTS]  # --only of pack and of archive
+    wanted = [cli.SETTINGS, {"set": "修改设置"}, cli.PARTS, cli.PARTS]  # --only of pack and of archive
     assert got == sorted(list(w.items()) for w in wanted)
     for cmd, words in (("folder", cli.ACTIONS), ("config", cli.SETTINGS), ("pack", cli.PARTS), ("archive", cli.PARTS)):
         text = box.run(cmd, "-h")
         assert all(re.search(rf"^ +{re.escape(w)} +{re.escape(about)}$", text, re.M) for w, about in words.items()), cmd
     assert "不移动文件" in cli.ACTIONS["set"] and "10:00" in cli.SETTINGS["reminder"]
+
+
+def test_tab_groups_commands_like_help_does(box):
+    import re
+    import subprocess
+
+    from reimb import cli
+
+    tab, text = box.run("--print-completion", "zsh"), box.run("-h")
+    assert '"' + ":要执行的操作\\（省略时列出当前设置\\）:_reimb_folder_action" + '"' in tab
+
+    def offered(function: str) -> list[tuple[str, list[str], list[str]]]:
+        """(title, lines shown, words inserted) of each group, as zsh is given them."""
+        body = re.search(rf"^{function}\(\) \{{\n.*?^\}}$", tab, re.M | re.S).group(0)
+        script = body + '\ncompadd() { print -r -- "$2|$4|${(j:|:)labels}|${(j:|:)found}" }\n' + function
+        out = subprocess.run(["zsh", "-fc", script], capture_output=True, text=True, check=True).stdout
+        rows = [line.split("|") for line in out.splitlines()]
+        assert all(x[0] == x[1] for x in rows)
+        return [(x[0], x[2:(len(x) + 2) // 2], x[(len(x) + 2) // 2:]) for x in rows]
+
+    got = offered("_shtab_reimb_commands")
+    assert [(title, words) for title, _, words in got] == [(g, list(x)) for g, x in cli.command_groups().items()]
+    assert all(f"\n{title}\n" in text for title, _, _ in got)
+    folder = offered("_reimb_folder_action")
+    assert sorted(w for _, _, words in folder for w in words) == sorted(cli.ACTIONS)
+    for groups, about in ((got, {k: v[1] for k, v in cli.COMMANDS.items()}), (folder, cli.ACTIONS)):
+        lines = [(w, x) for _, shown, words in groups for w, x in zip(words, shown, strict=True)]
+        assert all(re.fullmatch(rf"{w} +-- {re.escape(about[w])}", x) for w, x in lines)
+        assert len({x.index(" -- ") for _, x in lines}) == 1  # one column for every group
 
 
 def test_setting_values_are_offered_by_setting(box):

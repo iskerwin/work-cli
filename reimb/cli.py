@@ -73,6 +73,7 @@ def write(a: argparse.Namespace, what: str, plan, ans: Answers | None = None, mo
                 print("没有要改的")
                 if not a.dry_run:
                     base.reader.save()
+                    say_next(load(cfg), [])
                 return int(strict and bool(w.warn))
             go = confirmed(a, what, more)
             if not go:
@@ -87,7 +88,13 @@ def write(a: argparse.Namespace, what: str, plan, ans: Answers | None = None, mo
         w.txn.commit(st.rec)
         st.reader.save()
     print("✓ 完成" + (f"；还有 {len(w.warn)} 件事要你处理" if w.warn else ""))
+    say_next(load(cfg), [])
     return int(strict and bool(w.warn))
+
+
+def say_next(st: State, found: list[work.Found]) -> None:
+    if step := work.next_step(st, found):
+        print(f"\n下一步    {step}")
 
 
 def month(s: str) -> str:
@@ -128,8 +135,7 @@ def cmd_status(a: argparse.Namespace) -> int:
     st = load(cfg)
     found = work.scan(st, [])
     print("\n".join(work.status(st, found)))
-    if step := work.next_step(st, found):
-        print(f"\n下一步    {step}")
+    say_next(st, found)
     return 0
 
 
@@ -340,30 +346,33 @@ def cmd_sort(a: argparse.Namespace) -> int:
                 work.write_book(w, m)
         claims.refill(w)
         months = work.target_months(st, first, until)
-        ask_claims(w, a, months)
+        asked = ask_claims(w, a, months)
         work.fill(w, months)
+        if not a.no_claims and (bare := [m for m in sorted({*months, until}) if work.sheet_due(st, m) and m not in asked]):
+            w.warn.append(f"{'、'.join(bare)} 还没导入报销表：先 reimb import <报销单>，再 reimb sort")
         w.warn += work.gaps(st, months)
         w.warn += [f"{claims.label(m, r)}：{r['basis']}" for m, c in sorted(st.claims.items()) for r in c["rows"] if r["state"] == "wait"]
 
     return write(a, "整理", plan, ans, "，或 留 票号 给实报，或 YYYYMM:行号=票号 配票", typed_into(ans, wishes))
 
 
-def ask_claims(w: Work, a: argparse.Namespace, months: list[str]) -> None:
-    """Before invoices go into the 定额报销 of a month whose 报销表 is not in yet: is any of them to be kept back?"""
+def ask_claims(w: Work, a: argparse.Namespace, months: list[str]) -> list[str]:
+    """Before invoices go into the 定额报销 of a month whose 报销表 is not in yet: is any of them to be kept back?
+    The months it spoke of."""
     st = w.st
     while True:
         free = claims.pool(st)
         chosen = cover.plan(free, [st.cfg.amount - st.total(QUOTA, m) for m in months])
-        open_ = [m for m, c in zip(months, chosen) if c and m not in st.claims and m not in st.rec["no_claims"] and m not in w.ans.no_claims]
+        open_ = [m for m, c in zip(months, chosen) if c and work.sheet_due(st, m) and m not in w.ans.no_claims]
         if not open_:
-            return
+            return []
         names = "、".join(open_)
         if a.no_claims:
             break
         if not ui.tty():
             if a.dry_run:
                 w.warn.append(f"{names} 还没导入报销表：先 reimb import，或用 --reserve 票号 留票；确认没有要留的，执行时加 --no-claims")
-                return
+                return open_
             raise Stop(f"{names} 还没导入报销表，可能有票要留给实报。先 reimb import；或 --reserve 票号 留票；确认没有就加 --no-claims")
         print(f"{names} 还没导入报销表。这些票里有要留给实报的吗？")
         for i, _ in free:
@@ -381,6 +390,7 @@ def ask_claims(w: Work, a: argparse.Namespace, months: list[str]) -> None:
     w.ans.no_claims.update(open_)
     for m in open_:
         st.rec["no_claims"][m] = now()
+    return open_
 
 
 def cmd_pack(a: argparse.Namespace) -> int:
@@ -409,16 +419,16 @@ def cmd_check(a: argparse.Namespace) -> int:
 
 COMMANDS = {
     # name: (group, summary, description, effect, examples)
-    "collect": ("平时", "收集发票并验票、查重", "从下载等目录收集抬头和税号正确、没有重复的发票，移到 待分配。其余留在原处并说明原因；压缩包里的发票会取出，压缩包本身不动。",
+    "collect": ("发票收集", "收集发票并验票、查重", "从下载等目录收集抬头和税号正确、没有重复的发票，移到 待分配。其余留在原处并说明原因；压缩包里的发票会取出，压缩包本身不动。",
                 "move,new", ["", "~/Desktop/票", "--dry-run"]),
-    "import": ("月底", "导入 Ledger X 的报销单并配票", "套用报销模板生成当月报销表，并逐笔配票。票号一致或只有一张对得上时才自动配；已用于定额报销的发票只按票号或你的指定调出，并补齐原月份。",
+    "import": ("报销处理", "导入 Ledger X 的报销单并配票", "套用报销模板生成当月报销表，并逐笔配票。票号一致或只有一张对得上时才自动配；已用于定额报销的发票只按票号或你的指定调出，并补齐原月份。",
                "move,new,rewrite", ["报销单-202611.xlsx", "报销单.xlsx --month 202611 --pick 3=12345678"]),
-    "sort": ("月底", "凑定额报销", "先为未配票的报销行重新配票，再用剩余发票从最早的月份起凑定额。", "move", ["", "202611", "--until 202611 --dry-run", "--reserve 12345678"]),
-    "pack": ("月底", "打包报销资料", "定额和费用各打包为一个 ZIP，仅打包检查通过的部分；也用来标记是否已交财务。", "new", ["", "202611", "202611 --submitted"]),
-    "archive": ("月底", "归档已报销的月份", "财务付清后，将当月资料移到 已报销/年份/月份 并锁定，以后仍参与查重。", "move", ["202611"]),
-    "check": ("查看", "检查重复、缺票和异常", "逐项核对原件、配票、定额和已打的包，不修改文件。", "read", ["", "202611", "--duplicate", "--missing"]),
-    "folder": ("设置", "管理主目录和扫描来源", "主目录存放报销资料，扫描来源是收集发票时查找的目录。", "rewrite", ["", "add ~/Desktop/票", "recover --dry-run"]),
-    "config": ("设置", "查看或修改报销设置", "设置报销人、公司、税号、定额和每天的检查。", "rewrite", ["", "set amount 1200", "set reminder 10:00", "set mode auto"]),
+    "sort": ("报销处理", "凑定额报销", "先为未配票的报销行重新配票，再用剩余发票从最早的月份起凑定额。", "move", ["", "202611", "--until 202611 --dry-run", "--reserve 12345678"]),
+    "pack": ("报销处理", "打包报销资料", "定额和费用各打包为一个 ZIP，仅打包检查通过的部分；也用来标记是否已交财务。", "new", ["", "202611", "202611 --submitted"]),
+    "archive": ("报销处理", "归档已报销的月份", "财务付清后，将当月资料移到 已报销/年份/月份 并锁定，以后仍参与查重。", "move", ["202611"]),
+    "check": ("核对检查", "检查重复、缺票和异常", "逐项核对原件、配票、定额和已打的包，不修改文件。", "read", ["", "202611", "--duplicate", "--missing"]),
+    "folder": ("系统设置", "管理主目录和扫描来源", "主目录存放报销资料，扫描来源是收集发票时查找的目录。", "rewrite", ["", "add ~/Desktop/票", "recover --dry-run"]),
+    "config": ("系统设置", "查看或修改报销设置", "设置报销人、公司、税号、定额和每天的检查。", "rewrite", ["", "set amount 1200", "set reminder 10:00", "set mode auto"]),
 }
 TASKS = {
     "": ["发票", "报销单", "报销进度", "费用"], "collect": ["收发票", "发票查重", "整理发票", "下载的发票"], "import": ["报销表", "建报销表", "导入报销单", "配票"],
@@ -429,6 +439,7 @@ TASKS = {
 
 # what each fixed word means, for -h and for Tab
 ACTIONS = {"set": "更改主目录（不移动文件）", "add": "添加扫描来源", "remove": "移除扫描来源（不删除目录）", "open": "在访达中打开主目录", "recover": "从备份恢复报销记录"}
+ACTION_GROUPS = {"主目录": ["set", "open"], "扫描来源": ["add", "remove"], "记录恢复": ["recover"]}
 SETTINGS = {"person": "报销人姓名", "company": "公司全称（用于核对发票抬头）", "tax-id": "公司税号", "amount": "每月定额（元）",
             "reminder": "每天检查时间（如 10:00，off 停用）", "mode": "每天检查的处理方式"}
 VALUES = {  # offered after `config set <项目>`; mode takes nothing else, reminder any time of day
@@ -445,9 +456,42 @@ def words(arg: argparse.Action, about: dict[str, str]) -> None:
     arg.complete = {"zsh": "((" + " ".join(f"{k}\\:{esc(v)}" for k, v in about.items()) + "))"}
 
 
+def quoted(s: str) -> str:
+    return "'" + s.replace("'", "'\\''") + "'"
+
+
+def grouped_tab(name: str, groups: dict[str, dict[str, str]]) -> str:
+    """A zsh function that offers words under the title of their group. We lay the lines out ourselves: _describe would
+    align each group on its own. The local-ordered context is the one the dotfiles tell fzf-tab not to sort."""
+    width = max(len(k) for about in groups.values() for k in about)
+    body = "".join(f"  found=({' '.join(map(quoted, about))})\n  labels=({' '.join(quoted(f'{k:<{width}}  -- {v}') for k, v in about.items())})\n"
+                   f"  compadd -V {quoted(title)} -X {quoted(title)} -l -d labels -a found && ret=0\n" for title, about in groups.items())
+    return f'{name}() {{\n  local curcontext="${{curcontext%:*}}:local-ordered" ret=1\n  local -a found labels\n{body}  return ret\n}}\n'
+
+
+def command_groups() -> dict[str, dict[str, str]]:
+    """Commands and their summaries under the headings -h and Tab both use."""
+    groups: dict[str, dict[str, str]] = {}
+    for name, (group, summary, *_rest) in COMMANDS.items():
+        groups.setdefault(group, {})[name] = summary
+    return groups
+
+
+def completion() -> str:
+    """shtab's script, with its one flat list of commands replaced by ours in groups."""
+    import shtab
+
+    actions = {title: {k: ACTIONS[k] for k in names} for title, names in ACTION_GROUPS.items()}
+    script = shtab.complete(parser(), "zsh", preamble={"zsh": value_tab() + grouped_tab("_reimb_folder_action", actions)})
+    ours = grouped_tab("_shtab_reimb_commands", command_groups())
+    script, n = re.subn(r"^_shtab_reimb_commands\(\) \{\n.*?^\}\n", lambda _: ours, script, flags=re.M | re.S)
+    if n != 1:
+        raise RuntimeError("shtab no longer writes _shtab_reimb_commands")
+    return script
+
+
 def value_tab() -> str:
     """The zsh function that completes a setting's value by the setting before it; others are typed freely."""
-    quoted = lambda s: "'" + s.replace("'", "'\\''") + "'"
     cases = "".join(f"    {key}) choices=({' '.join(quoted(k.replace(':', chr(92) + ':') + ':' + v) for k, v in about.items())}) ;;\n"
                     for key, about in VALUES.items())
     return ("_reimb_value() {\n  local -a before=( ${words[1,CURRENT-1]:#-*} ) choices\n  case $before[-1] in\n" + cases
@@ -505,6 +549,7 @@ def parser() -> Parser:
     s["check"].add_argument("--duplicate", action="store_true", help="仅检查重复")
     s["check"].add_argument("--missing", action="store_true", help="仅检查缺少的原件、配票和定额")
     words(s["folder"].add_argument("action", nargs="?", metavar="动作", help="要执行的操作（省略时列出当前设置）"), ACTIONS)
+    s["folder"]._actions[-1].complete = {"zsh": "_reimb_folder_action"}
     s["folder"].add_argument("dir", nargs="?", metavar="目录", help="目标目录（recover 时为备份文件，默认最新一份）").complete = shtab.FILE
     s["folder"].add_argument("--from-files", action="store_true", help="按现有文件重建记录（仅用于 recover，会丢失预留、提交状态和冲正记录）")
     words(s["config"].add_argument("action", nargs="?", metavar="动作", help="要执行的操作（省略时列出当前设置）"), {"set": "修改设置"})
@@ -529,10 +574,7 @@ def tree() -> list[dict]:
     """Every command as `can` reads it: path, usage, summary, help text, options."""
     p = parser()
     subs = next(a for a in p._actions if isinstance(a, argparse._SubParsersAction)).choices
-    groups: dict[str, list[str]] = {}
-    for name, (group, summary, *_rest) in COMMANDS.items():
-        groups.setdefault(group, []).append(f"  reimb {name:<9} {summary}")
-    top = p.description + "\n\n  reimb           现状和下一步\n\n" + "\n\n".join(f"{g}\n" + "\n".join(x) for g, x in groups.items()) \
+    top = p.description + "\n\n  reimb           现状和下一步\n\n" + "\n\n".join(f"{g}\n" + "\n".join(f"  reimb {k:<9} {v}" for k, v in x.items()) for g, x in command_groups().items()) \
         + "\n\n会修改文件的命令先列出改动，确认后执行；-n 仅预览，-y 跳过确认。\n\n  --describe  --describe-commands  --print-completion zsh  给 can、cf 和 Tab 用"
     out = [dict(path="reimb", parent="", usage="reimb", desc="收发票、配报销表、凑定额、打包、归档", help=top, options=[], examples=["reimb"], effect="read", undo=False)]
     for name, (_, summary, text, effect, examples) in COMMANDS.items():
@@ -578,9 +620,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"version": 1, "commands": tree()}, ensure_ascii=False))
             return 0
         if argv == ["--print-completion", "zsh"]:
-            import shtab
-
-            print(shtab.complete(parser(), "zsh", preamble={"zsh": value_tab()}))
+            print(completion())
             return 0
         if argv == ["_daily"]:  # launchd
             return daily.run()

@@ -350,6 +350,11 @@ def target_months(st: State, first: str | None, until: str) -> list[str]:
     return [m for m in st.quota_months(until, first) if st.quota_open(m)] if st.cfg.amount else []
 
 
+def sheet_due(st: State, month: str) -> bool:
+    """Its 报销表 is not in yet, and the user has not said that no invoice is to be kept for it."""
+    return month not in st.claims and month not in st.rec["no_claims"]
+
+
 def fill(w: Work, months: list[str]) -> None:
     st = w.st
     items = claims.pool(st)
@@ -623,6 +628,9 @@ def next_step(st: State, found: list[Found]) -> str:
         return "reimb collect"
     if any(p.code in ("changed", "missing", "package") for p in st.problems):
         return "reimb check"
+    to_import = f"reimb import <{last_month()} 的报销单.xlsx>"
+    if sheet_due(st, last_month()):  # before 凑定额, which would use up invoices its rows need
+        return to_import
     months = target_months(st, None, last_month())
     if any(cover.plan(claims.pool(st), [st.cfg.amount - st.total(QUOTA, m) for m in months])):
         return "reimb sort"
@@ -638,7 +646,7 @@ def next_step(st: State, found: list[Found]) -> str:
     if unknown:
         return f"交给财务后 reimb pack {unknown[0][:6]} --submitted"
     if last_month() not in st.claims:
-        return f"reimb import <{last_month()} 的报销单.xlsx>"
+        return to_import
     return ""
 
 
