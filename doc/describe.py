@@ -31,8 +31,67 @@ TASKS = [
     ("管理共享基础资料", "doc config base", ["公司资料", "客户资料", "供应商资料", "联系人", "开票信息"], ""),
     ("备份和恢复文档档案库", "doc config backup", ["备份档案"], "恢复：doc config restore <文件>"),
 ]
-READS = {"list", "show", "history", "compare", "review", "remind", "expand", "ask", "new"}
-NO_UNDO = {"convert", "secret", "backup", "restore", "fill", "restyle", "form", "undo"}
+# 只读的命令。list --export、check --fix、contract compare -o、quote expand -o 只在写明时另存一个新文件，主要用途仍是查看
+READS = {"list", "show", "new", "ask", "check", "history", "template list", "template show", "template compare", "quote show", "quote compare", "quote expand",
+         "contract show", "contract compare", "contract review", "contract remind", "bundle show", "bundle check", "config show"}
+# 会写，但 doc undo 退不回去：另存的新文件不记历史，钥匙串和整库恢复也不在历史里
+NO_UNDO = {"convert", "fill", "restyle", "form", "undo", "config secret", "config backup", "config restore"}
+# 每个命令的示例：-h 和 --describe-commands 同一份
+EXAMPLES = {
+    "doc": ["doc", "doc list", "doc quote new 监控报价 --customer 示例物业 --item 名称=网线,单位=米,数量=380,进价=2", "doc check 合同.docx", "doc fill 购销合同"],
+    "doc list": ["doc list", "doc list --archive", "doc list 滨江 --kind 合同", "doc list --due", "doc list --archive --export 档案.xlsx -y"],
+    "doc show": ["doc show 购销合同", "doc show BJ-202612-001"],
+    "doc new": ["doc new 通知 元旦放假三天 --plan", "doc new 施工实施方案 给示例物业做监控施工方案 --project 滨江大楼"],
+    "doc edit": ["doc edit BJ-202612-001", "doc edit HT-202612-001 --set 到期=2027-12-31 -n", "doc edit HT-202612-001 --link BJ-202612-001:依据"],
+    "doc ask": ["doc ask 检查付款条款 合同.docx --plan", "doc ask 整理这张表 设备清单.xlsx"],
+    "doc template": ["doc template list", "doc template preview 购销合同 -n"],
+    "doc template list": ["doc template list"],
+    "doc template show": ["doc template show 购销合同 --scope 公司 --owner 示例公司"],
+    "doc template add": ["doc template add 已签合同.docx --as 购销合同 --scope 客户 --owner 示例物业 -n"],
+    "doc template compare": ["doc template compare 购销合同 --scope 公司 --owner 示例公司 --version 1 --to 2"],
+    "doc template preview": ["doc template preview 购销合同 -o 预览.docx", "doc template preview 通知 --style 正式规范 -n"],
+    "doc template rollback": ["doc template rollback 购销合同 --scope 公司 --owner 示例公司 --version 1"],
+    "doc quote": ["doc quote new 监控报价 --customer 示例物业 --item 名称=网线,单位=米,数量=380,进价=2", "doc quote show BJ-202612-001"],
+    "doc quote new": ["doc quote new 监控报价 --project 滨江大楼 --customer 示例物业 --item 名称=网线,单位=米,数量=380,进价=2", "doc quote new 监控报价 --from 客户清单.xlsx --match -n"],
+    "doc quote show": ["doc quote show BJ-202612-001", "doc quote show BJ-202612-001 --version 1"],
+    "doc quote edit": ["doc quote edit BJ-202612-001 --change L1:单价=560", "doc quote edit BJ-202612-001 --set 目标总价=860 -n"],
+    "doc quote sync": ["doc quote sync BJ-202612-001 -n", "doc quote sync BJ-202612-001 客户改价.xlsx --prefer 对外"],
+    "doc quote compare": ["doc quote compare BJ-202612-001", "doc quote compare BJ-202612-001 BJ-202612-002"],
+    "doc quote price": ["doc quote price 网线", "doc quote price --common", "doc quote price --from 供应商报价.xlsx --supplier 示例供应商 -n"],
+    "doc quote expand": ["doc quote expand BJ-202612-001 --copies 3", "doc quote expand BJ-202612-001 -o 物料.json -y"],
+    "doc contract": ["doc contract new 设备购销 --quote BJ-202612-001", "doc contract review HT-202612-001"],
+    "doc contract new": ["doc contract new 设备购销 --quote BJ-202612-001", "doc contract new 保密协议 --party 示例物业 --project 滨江大楼 -n"],
+    "doc contract show": ["doc contract show HT-202612-001"],
+    "doc contract edit": ["doc contract edit HT-202612-001 --fill '质保期=24 个月'", "doc contract edit HT-202612-001 --with 廉洁 -n"],
+    "doc contract compare": ["doc contract compare 原稿.docx 修订稿.docx", "doc contract compare HT-202612-001 修订稿.docx -o 修订摘要.docx -y"],
+    "doc contract review": ["doc contract review HT-202612-001", "doc contract review 合同.docx"],
+    "doc contract sign": ["doc contract sign HT-202612-001 扫描件.pdf --date 2026-12-19"],
+    "doc contract state": ["doc contract state HT-202612-001 待签署"],
+    "doc contract link": ["doc contract link HT-202612-001 BJ-202612-001 --kind 依据"],
+    "doc contract remind": ["doc contract remind"],
+    "doc bundle": ["doc bundle check 滨江大楼", "doc bundle make 滨江大楼 --stage 验收 -n"],
+    "doc bundle show": ["doc bundle show --system 视频监控"],
+    "doc bundle check": ["doc bundle check 滨江大楼 --stage 验收"],
+    "doc bundle make": ["doc bundle make 滨江大楼 --stage 验收 -n", "doc bundle make 滨江大楼 -y"],
+    "doc bundle save": ["doc bundle save 监控项目 --system 视频监控 --add 施工:照片册:必备"],
+    "doc check": ["doc check 合同.docx --profile contract", "doc check 报价单.xlsx --outgoing", "doc check 方案.docx --fix -n"],
+    "doc convert": ["doc convert 旧文件.doc 新文件.docx", "doc convert 甲.pdf 乙.pdf --pdf 合并 -o 合并.pdf -y", "doc convert 扫描件.pdf --pdf 提取 --pages 1-3 -n"],
+    "doc finalize": ["doc finalize BJ-202612-001 -n", "doc finalize 通知.docx --kind 通知 --no-pdf"],
+    "doc adopt": ["doc adopt --project 滨江大楼 -n", "doc adopt 旧合同.docx", "doc adopt --relocate"],
+    "doc config": ["doc config show", "doc config set 根目录=~/Work"],
+    "doc config show": ["doc config show"],
+    "doc config set": ["doc config set 根目录=~/Work", "doc config set 报价系数=1.2 --company 示例公司"],
+    "doc config base": ["doc config base", "doc config base init", "doc config base add 客户 名称=示例物业有限公司 -n"],
+    "doc config secret": ["doc config secret check PDF密码", "doc config secret set PDF密码"],
+    "doc config backup": ["doc config backup", "doc config backup 档案备份.db -y"],
+    "doc config restore": ["doc config restore 档案备份.db -n", "doc config restore 档案备份.db"],
+    "doc history": ["doc history", "doc history 滨江 --steps"],
+    "doc undo": ["doc undo -n", "doc undo 20261219-100000"],
+    "doc use": ["doc use 开工报告 滨江大楼", "doc use 购销合同 滨江大楼 --as 二期 -n"],
+    "doc fill": ["doc fill 购销合同", "doc fill 购销合同 合同.docx --values 值.json -n", "doc fill 底价单 底价.xlsx --values 底价.json -y"],
+    "doc restyle": ["doc restyle 方案.docx -n", "doc restyle 方案.docx 新方案.docx -y"],
+    "doc form": ["doc form 设备清单.xlsx --acceptance 设备 -n", "doc form 设备清单.xlsx 验收单.docx --acceptance 设备 -y"],
+}
 
 
 def tasks() -> list[dict]:
@@ -55,10 +114,10 @@ def commands(top: argparse.ArgumentParser) -> dict:
         marks = [f"[{x.metavar}]" if x.nargs in ("?", "*") else f"<{x.metavar}>" for x in p._actions if not x.option_strings and not isinstance(x, argparse._SubParsersAction)]
         options = [{"flag": x.option_strings[0] if x.option_strings else "", "value": "" if x.nargs == 0 else str(x.metavar or x.dest), "required": x.required, "type": "str", "default": None,
                     "choices": list(x.choices or []), "desc": x.help or ""} for x in p._actions if not isinstance(x, (argparse._HelpAction, argparse._SubParsersAction))]
-        parts = path.split()
-        read = len(parts) == 1 or (parts[1] not in ("quote", "contract", "bundle", "config", "template") and parts[1] in READS) or (len(parts) > 2 and parts[2] in READS - {"new"}) or bool(children(p))
-        out.append({"path": path, "parent": parent, "usage": " ".join([path, *marks]), "desc": desc, "help": p.format_help(), "options": options, "examples": [],
-                    "effect": "read" if read else "write", "undo": not read and not NO_UNDO & set(parts)})
+        name = path.partition(" ")[2]
+        read = name in READS or bool(children(p))
+        out.append({"path": path, "parent": parent, "usage": " ".join([path, *marks]), "desc": desc, "help": p.format_help(), "options": options, "examples": EXAMPLES[path],
+                    "effect": "read" if read else "write", "undo": not read and name not in NO_UNDO})
         for name, (text, q) in children(p).items():
             walk(f"{path} {name}", path, text, q)
 

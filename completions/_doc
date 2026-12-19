@@ -711,6 +711,10 @@ _doc_cmd_fill() {
   _arguments -s '(-h --help)-h[显示用法]' \
     '(-h --help)--help[显示用法]' \
     '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
     ':模板:_doc_templates' \
     '::输出:_files' \
     '(--values)--values[要填的数据]:值.json:_files'
@@ -719,6 +723,10 @@ _doc_cmd_restyle() {
   _arguments -s '(-h --help)-h[显示用法]' \
     '(-h --help)--help[显示用法]' \
     '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
     ':文件:_files' \
     '::输出:_files'
 }
@@ -726,6 +734,10 @@ _doc_cmd_form() {
   _arguments -s '(-h --help)-h[显示用法]' \
     '(-h --help)--help[显示用法]' \
     '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
     ':清单:_files' \
     '::输出:_files' \
     '(--acceptance)--acceptance[将普通清单做成哪种验收单]:种类:((设备\:'\''设备安装验收单'\'' 软件\:'\''软件验收单'\'' equipment\:'\''同 设备'\'' software\:'\''同 软件'\''))' \

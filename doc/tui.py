@@ -7,13 +7,14 @@ import os
 import re
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
-from . import DocError, archive, bundle, clauses, cli, config, convert, finalize, library, quotes
+from . import DocError, archive, books, bundle, clauses, cli, config, convert, db, finalize, library, quotes
 from .config import Config
 
 SCRIPT = Path(__file__).with_name("tui.zsh")
@@ -31,6 +32,40 @@ def fzf_ready() -> bool:
 
 def first_view() -> str:
     return "档案" if archive.search() else "模板"
+
+
+def status(cfg: Config) -> dict[str, str]:
+    """现状和下一步：只数数、看设置，不列标题和客户，也不翻项目文件夹。"""
+    root = cfg.root
+    out = {"根目录": str(root) + ("" if root.is_dir() else "（不存在）") if root else "还没有设置"}
+    n = due = 0
+    if not db.path().is_file():
+        out["档案"] = "还没有，第一次登记时创建"
+    else:
+        try:
+            n, due = db.one("SELECT count(*) n FROM archive")["n"], len(archive.reminders(cfg))
+            out["档案"] = f"{n} 份，{due} 份待处理"
+        except (DocError, sqlite3.DatabaseError) as e:
+            return out | {"档案": f"读不了：{e}", "下一步": "doc config restore <备份文件>（从备份恢复）"}
+    if not root or not root.is_dir():
+        step = "doc config set 根目录=~/Work（换成放各公司文件夹的目录；不设置也能看模板 doc list）"
+    elif not all(books.path(cfg, role).is_file() for role in books.FILES):
+        step = "doc config base init（新建公司、客户等基础资料表）"
+    elif due:
+        step = "doc list --due（查看到期和久未签署的档案）"
+    elif not n:
+        step = "doc quote new <标题>（新建报价），或 doc adopt --project <项目>（登记历史文件）"
+    else:
+        step = "doc list --archive（查看档案），或 doc quote new <标题>（新建报价）"
+    return out | {"下一步": step}
+
+
+def head(cfg: Config) -> str:
+    """界面顶部的两行：现状；下一步。没配置好时指出界面里的入口。"""
+    got = status(cfg)
+    key = {"doc config set": "^G 设置根目录", "doc config base": "^G 新建基础资料", "doc list --due": "⇥ 待处理", "doc quote new": "^N 新建报价"}
+    tip = next((v for k, v in key.items() if got["下一步"].startswith(k)), "")
+    return f"根目录 {got['根目录']} · 档案 {got['档案']}\n下一步 {got['下一步']}" + (f" · {tip}" if tip else "")
 
 
 def run(cfg: Config) -> int:
@@ -195,7 +230,8 @@ GLOBAL: dict[str, tuple[str, Flow]] = {
     "check": ("检查文件", lambda cfg, _: ["check", file_of("文件")]), "convert": ("转换格式和处理 PDF", pdf), "final": ("定稿文件", lambda cfg, _: final(cfg, "")),
     "price": ("查进价历史", lambda cfg, _: ["quote", "price", need("名称、品牌、规格或供应商")]), "adopt": ("登记项目里的历史文件", lambda cfg, _: ["adopt", "--project", which(cfg, True)]),
     "ask": ("让模型处理文件", lambda cfg, _: ["ask", need("要做什么"), *[f for f in [cli.ask("文件，可以留空").strip("'\"").replace("\\ ", " ")] if f]]),
-    "base": ("查看基础资料", simple("config", "base")), "config": ("查看设置", simple("config", "show")), "history": ("操作历史", simple("history")),
+    "base": ("查看基础资料", simple("config", "base")), "config": ("查看设置", simple("config", "show")),
+    "root": ("设置根目录", lambda cfg, _: ["config", "set", f"根目录={file_of('放各公司文件夹的目录（如 ~/Work）')}"]), "init": ("新建基础资料", simple("config", "base", "init")), "history": ("操作历史", simple("history")),
     "undo": ("撤销最近一次操作", simple("undo"))}
 
 
@@ -236,6 +272,7 @@ def _state(name: str, default: str = "") -> str:
 def helper(argv: list[str]) -> int:
     cfg, (what, *rest) = config.load(), argv
     if what == "rows":
+        (Path(os.environ["DOC_TUI_STATE"]) / "head").write_text(head(cfg), encoding="utf-8")  # 每次回到列表都重新看现状
         for key, text in rows(cfg, _state("view", "模板")):
             print(f"{key}\t{text}")
     elif what == "preview":
@@ -257,7 +294,7 @@ def menu(cfg: Config) -> int:
     view, query = first_view(), ""
     while True:
         got = [(k, t) for k, t in rows(cfg, view) if query.lower() in t.lower()]
-        print(f"\n{view}{f'  搜索：{query}' if query else ''}")
+        print(f"\n{head(config.load())}\n\n{view}{f'  搜索：{query}' if query else ''}")
         for n, (_, text) in enumerate(got, 1):
             print(f"{n:>3}  {text}".rstrip())
         answer = cli.ask("编号选文档，v 视图，/ 搜索，g 更多，u 撤销，q 退出")

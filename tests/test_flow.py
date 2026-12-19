@@ -271,10 +271,10 @@ def test_legacy_fill(run, tmp_path):
     text = run("fill", "购销合同")
     assert re.search(r"^填      合同名称", text, re.M) and re.search(r"^选一项  专用／普通", text, re.M) and re.search(r"^表格列  序号、", text, re.M)
     (tmp_path / "v.json").write_text('{"合同名称": "x"}')
-    assert "还有" in run("fill", "购销合同", tmp_path / "a.docx", "--values", tmp_path / "v.json", code=1) and (tmp_path / "a.docx").is_file()
-    assert "没写" in run("fill", "购销合同", tmp_path / "a.docx", "--values", tmp_path / "v.json", code=2)
+    assert "还有" in run("fill", "购销合同", tmp_path / "a.docx", "--values", tmp_path / "v.json", "-y", code=1) and (tmp_path / "a.docx").is_file()
+    assert "没有覆盖" in run("fill", "购销合同", tmp_path / "a.docx", "--values", tmp_path / "v.json", "-y", code=2)
     (tmp_path / "w.json").write_text('{"没有这个": "x"}')
-    run("fill", "购销合同", tmp_path / "b.docx", "--values", tmp_path / "w.json", code=2)
+    run("fill", "购销合同", tmp_path / "b.docx", "--values", tmp_path / "w.json", "-y", code=2)
     assert not (tmp_path / "b.docx").exists()
     assert "用 doc use 复制后再填" in run("fill", "通知", code=2)
 
@@ -282,7 +282,7 @@ def test_legacy_fill(run, tmp_path):
 def test_legacy_fill_precision(run, tmp_path):
     values = {"分项": [{"名称": "材料", "销项税率": 0.13, "明细": [["网线", "", "米", 380, 2, 0.13, 1.15, ""], ["扎带", "", "件", 100, 0.30, 0.13, 1.15, ""]]}]}
     (tmp_path / "v.json").write_text(json.dumps(values, ensure_ascii=False))
-    run("fill", "底价单", tmp_path / "a.xlsx", "--values", tmp_path / "v.json")
+    run("fill", "底价单", tmp_path / "a.xlsx", "--values", tmp_path / "v.json", "-y")
     ws = openpyxl.load_workbook(tmp_path / "a.xlsx", data_only=True).worksheets[0]
     seen = [c.value for r in ws.iter_rows() for c in r if isinstance(c.value, (int, float))]
     assert 874 in seen and 34.5 in seen and 0.345 in seen and 908.5 in seen
@@ -296,13 +296,13 @@ def test_legacy_use_restyle_form(run, folder, tmp_path):
     d = Document()
     d.add_paragraph("一、概况")
     d.save(tmp_path / "a.docx")
-    run("restyle", tmp_path / "a.docx")
+    run("restyle", tmp_path / "a.docx", "-y")
     assert (tmp_path / "a_排版.docx").is_file()
     wb = openpyxl.Workbook()
     for r in (["序号", "名称", "规格型号", "单位", "数量"], [1, "烟感", "X", "只", 2]):
         wb.active.append(r)
     wb.save(tmp_path / "设备清单.xlsx")
-    run("form", tmp_path / "设备清单.xlsx", tmp_path / "验收.docx", "--acceptance", "设备")
+    run("form", tmp_path / "设备清单.xlsx", tmp_path / "验收.docx", "--acceptance", "设备", "-y")
     assert "烟感" in "".join(library.plain(tmp_path / "验收.docx"))
 
 
@@ -330,7 +330,10 @@ def test_project_can_still_use_doc(work, folder, tmp_path):
     rows = [re.split(r"\s{2,}", line.strip(), maxsplit=1) for line in out.splitlines() if line.strip()]
     assert code == 0 and {r[0] for r in rows} <= {"填", "选一项", "表单", "表格列"}
     (tmp_path / "v.json").write_text('{"项目名称": "滨江大楼"}')
-    assert doc("fill", "项目合同", tmp_path / "o.docx", "--values", tmp_path / "v.json")[0] == 1 and (tmp_path / "o.docx").is_file()
+    args = ("fill", "项目合同", tmp_path / "o.docx", "--values", tmp_path / "v.json")
+    code, out = doc(*args)  # project 生成草稿要带 -y；没带时说明原因，不生成
+    assert code == cli.NOT_RUN and "加 -y" in out and not (tmp_path / "o.docx").exists()
+    assert doc(*args, "-y")[0] == 1 and (tmp_path / "o.docx").is_file()
     before = sorted(folder.iterdir())
     code, out = doc("use", "开工报告", folder.name)  # project 不带 -y：终端里由 doc 确认，这里只预览
     assert code == cli.NOT_RUN and "加 -y" in out and sorted(folder.iterdir()) == before

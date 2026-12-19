@@ -90,9 +90,9 @@ def test_old_doc_to_docx(run, tmp_path):
     d.add_paragraph("旧格式通知")
     d.save(tmp_path / "a.docx")
     subprocess.run(["textutil", "-convert", "doc", str(tmp_path / "a.docx"), "-output", str(tmp_path / "旧 文件.doc")], check=True)
-    run("convert", tmp_path / "旧 文件.doc", tmp_path / "新.docx")
+    run("convert", tmp_path / "旧 文件.doc", tmp_path / "新.docx", "-y")
     assert "旧格式通知" in "".join(library.plain(tmp_path / "新.docx"))
-    run("convert", tmp_path / "旧 文件.doc")
+    run("convert", tmp_path / "旧 文件.doc", "-y")
     assert "旧格式通知" in pdf_text(tmp_path / "旧 文件.pdf")
 
 

@@ -962,6 +962,25 @@ def default_output(src, acceptance=None):
     return src.with_name(src.stem + ("_验收单" if acceptance else "") + ".docx")
 
 
+def make(src, dst, *, sheet=None, acceptance=None, parties=None, title=None, columns=None, template=None):
+    """Write the form to dst. Returns its title, whether a plain list was copied as is, and the layout facts."""
+    name = Path(src).stem
+    s = load(modern(src), sheet, columns)   # an old .xls is read through Excel's .xlsx copy
+    if template:
+        tpl = modern(template)
+        if acceptance:
+            kind = TEMPLATE_NAMES[acceptance]
+        else:   # a software form names 乙方调试记录 / 甲方验收结果 in its header
+            text = "".join(t.text or "" for t in Document(tpl).element.body.iter(qn("w:t")))
+            kind = "software" if re.search(r"乙方调试|甲方验收|软件", text) else "equipment"
+        return {"title": title, "plain": False, "info": fill_template(s, tpl, dst, title, name, kind)}
+    if acceptance:
+        names = [p.strip() for p in re.split(r"[,，、]", parties) if p.strip()] if parties else None
+        s = build_acceptance(s, TEMPLATE_NAMES[acceptance], names, title, name)
+    plain = not acceptance and looks_like_plain_list(s)
+    return {"title": s.ws.cell(1, 1).value, "plain": plain, "info": convert(s, dst)}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("src"); ap.add_argument("dst", nargs="?"); ap.add_argument("--sheet")
@@ -984,34 +1003,19 @@ def main(argv=None):
             ap.error(f"{a.dst} already exists; name the output file to replace it")
     if not Path(a.dst).resolve().parent.is_dir():
         ap.error(f"output folder does not exist: {Path(a.dst).resolve().parent}")
-    s = load(modern(a.src), a.sheet, a.columns)   # an old .xls is read through Excel's .xlsx copy
-    if a.template:
-        tpl = modern(a.template)
-        if not Path(tpl).is_file():
-            ap.error(f"no such template: {a.template}")
-        if a.acceptance:
-            kind = TEMPLATE_NAMES[a.acceptance]
-        else:   # a software form names 乙方调试记录 / 甲方验收结果 in its header
-            text = "".join(t.text or "" for t in Document(tpl).element.body.iter(qn("w:t")))
-            kind = "software" if re.search(r"乙方调试|甲方验收|软件", text) else "equipment"
-        info = fill_template(s, tpl, a.dst, a.title, Path(a.src).stem, kind)
-        print(f"output: {a.dst}")
-        for k, v in info.items():
-            print(f"{k}: {v}")
-        print("render it (office_convert.sh) to check it still fits the page", file=sys.stderr)
-        return
-    if a.acceptance:
-        parties = [p.strip() for p in re.split(r"[,，、]", a.parties) if p.strip()] if a.parties else None
-        s = build_acceptance(s, TEMPLATE_NAMES[a.acceptance], parties, a.title, Path(a.src).stem)
-        print(f"title: {s.ws.cell(1, 1).value}")
-    plain = not a.acceptance and looks_like_plain_list(s)
-    info = convert(s, a.dst)
+    if a.template and not Path(a.template).is_file():
+        ap.error(f"no such template: {a.template}")
+    got = make(a.src, a.dst, sheet=a.sheet, acceptance=a.acceptance, parties=a.parties, title=a.title, columns=a.columns, template=a.template)
+    if a.acceptance and not a.template:
+        print(f"title: {got['title']}")
     print(f"output: {a.dst}")
-    if plain:
+    if got["plain"]:
         print("note: this looks like a plain list (no check columns, no signature block), so it was copied as is;"
               " add --acceptance 设备 or --acceptance 软件 to make an acceptance form", file=sys.stderr)
-    for k, v in info.items():
+    for k, v in got["info"].items():
         print(f"{k}: {v}")
+    if a.template:
+        print("render it (office_convert.sh) to check it still fits the page", file=sys.stderr)
 
 
 if __name__ == "__main__":

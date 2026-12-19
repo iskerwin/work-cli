@@ -1,4 +1,4 @@
-"""命令行。会改文件的命令先列预览：-y 直接执行，-n 只看，--json 给脚本和 AI；退出码 1 是有要处理的内容，2 是没做成，3 是只预览、没有执行。"""
+"""命令行。会写文件的命令先列预览，再由 agree 统一确认：-y 直接执行，-n 只看，--json 给脚本和 AI；退出码 1 是有要处理的内容，2 是没做成，3 是没有确认、没有执行。"""
 from __future__ import annotations
 
 import argparse
@@ -8,6 +8,8 @@ import subprocess
 import sys
 import tempfile
 import unicodedata
+import zipfile
+from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
 
@@ -16,12 +18,17 @@ from .config import Config
 from .journal import Plan
 
 NOT_RUN = 3
+YES = ("y", "yes", "是")  # 其他回答和回车都算不同意
 COMMANDS = {
     "list": "列出模板或档案", "show": "查看模板规则或档案详情", "new": "让模型按模板做一份文档", "edit": "修改档案的标题、状态、到期等",
     "ask": "让模型处理手头的文件（如检查合同、整理表格）", "template": "管理通用和私有模板", "quote": "制作、议价和合并报价", "contract": "起草、比较和登记合同", "bundle": "按项目类型和阶段准备资料",
     "check": "分级检查 Word、Excel 和 PDF", "convert": "转换格式，处理 PDF 和图片", "finalize": "生成定稿文件（有严重问题不生成，不发送）", "adopt": "登记历史文件，找回移动过的文件",
     "config": "查看设置，管理基础资料、凭据和备份", "history": "查看操作历史", "undo": "撤销操作（后面又改过的不撤）",
     "use": "将空白模板复制到项目", "fill": "按数据填好一份模板", "restyle": "统一 Word 文档的样式", "form": "将 Excel 清单转为 Word 验收单",
+}
+GROUPS = {  # 顶层 -h 按做事的顺序分组
+    "查找和管理": ("list", "show", "edit", "adopt", "bundle"), "起草": ("quote", "contract", "use", "fill", "form", "new", "ask"),
+    "检查和定稿": ("check", "restyle", "convert", "finalize"), "模板、设置和撤销": ("template", "config", "history", "undo"),
 }
 TEMPLATE = {"list": "列出通用和私有模板", "show": "查看模板的版本和变量", "add": "从代表文件存一份私有模板", "compare": "比较两个版本", "preview": "另存一份用来预览", "rollback": "改用旧版本"}
 CONFIG = {"show": "查看全部设置和位置", "set": "修改设置", "base": "管理共享基础资料", "secret": "管理钥匙串里的凭据", "backup": "备份档案库", "restore": "从备份恢复档案库"}
@@ -80,6 +87,57 @@ def choose(question: str, options: list[str], default: str = "") -> str:
             return options[int(got) - 1]
 
 
+def idle(a: argparse.Namespace) -> bool:
+    """这次肯定不会执行：只预览，或者没人能确认。"""
+    return a.dry_run or not a.yes and (a.json or not tty())
+
+
+def agree(a: argparse.Namespace, question: str = "执行以上改动") -> bool:
+    """写入前唯一的确认。没同意时不动任何东西，退出码由 declined 给出。"""
+    if a.dry_run or a.yes:
+        return not a.dry_run
+    if idle(a):
+        if not a.json:
+            print("没有执行；确认无误后加 -y", file=sys.stderr)
+        return False
+    if ask(f"{question}？[y/N]").lower() in YES:
+        return True
+    print("已取消，没有执行")
+    return False
+
+
+def declined(a: argparse.Namespace) -> int:
+    return 0 if a.dry_run else NOT_RUN
+
+
+def save_new(a: argparse.Namespace, title: str, out: Path, write: Callable[[Path], object], notes: list[str] | None = None, code: int = 0, replace: bool = False) -> int:
+    """另存一个文件：预览 → 确认 → write(out)。默认不覆盖；不记入操作历史，不要了直接删。"""
+    old = out.exists() or out.is_symlink()
+    if old and (not replace or not out.is_file()):
+        raise DocError(f"已经有 {out}，没有覆盖")
+    steps = [f"{'替换已有文件' if old else '新建'} {out}", *(f"提示：{n}" for n in notes or [])]
+    if not a.json:
+        print("\n  ".join([title, *steps]))
+    go = agree(a)
+    if go:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        write(out)
+    if a.json:
+        dump({"预览": [{"操作": title, "步骤": steps}], "已执行": go, "历史": [], "文件": str(out)})
+    elif go:
+        print(f"✓ 完成：{out}")
+    return code if go else declined(a)
+
+
+def put(raw: bytes, replace: bool = False) -> Callable[[Path], None]:
+    def write(out: Path) -> None:
+        if replace:
+            return journal.atomic(out, raw)
+        with out.open("xb") as f:  # 预览之后才出现的同名文件也不覆盖
+            f.write(raw)
+    return write
+
+
 def finish(a: argparse.Namespace, plans: Plan | list[Plan], code: int = 0, extra: dict | None = None) -> int:
     """预览 → 确认 → 执行。"""
     plans = plans if isinstance(plans, list) else [plans]
@@ -93,10 +151,8 @@ def finish(a: argparse.Namespace, plans: Plan | list[Plan], code: int = 0, extra
     if not work:
         if a.json:
             dump(result)
-        return code
-    go = a.yes and not a.dry_run
-    if not go and not a.dry_run and not a.json and tty():
-        go = ask("执行以上改动？[y/N]").lower() == "y"
+        return 0 if a.dry_run else code
+    go = agree(a)
     if go:
         for p in work:
             try:
@@ -109,9 +165,7 @@ def finish(a: argparse.Namespace, plans: Plan | list[Plan], code: int = 0, extra
         dump(result)
     elif go:
         print(f"✓ 完成；撤销：doc undo {result['历史'][-1]}")
-    elif not a.dry_run:
-        print("没有执行；确认无误后加 -y", file=sys.stderr)
-    return code if go or a.dry_run else NOT_RUN
+    return code if go else declined(a)
 
 
 def pairs(values: list[str] | None, what: str = "--set") -> dict[str, str]:
@@ -315,7 +369,7 @@ def cmd_template(a, cfg: Config) -> int:
     elif a.style:
         raise DocError("Excel 模板的风格在生成时用 --look 选")
     at = path(a.out) if a.out else cfg.outputs() / f"{config.today()}-模板预览" / f"{t.name}{'_' + a.style if a.style else ''}{'.xlsx' if src.suffix == '.xlsx' else '.docx'}"
-    if at.suffix == ".pdf":
+    if at.suffix == ".pdf" and not idle(a):  # 只预览时不打开 Office
         raw = convert.office_bytes(raw, ".xlsx" if src.suffix == ".xlsx" else ".docx", ".pdf")
     if at.exists():
         raise DocError(f"已经有 {at}，没有覆盖")
@@ -709,14 +763,8 @@ def cmd_convert(a, cfg: Config) -> int:
         if len(files) > 2:
             raise DocError("转换一次一个文件：doc convert 输入 [输出]；处理 PDF 加 --pdf")
         out = path(a.out) if a.out else files[1] if len(files) == 2 else files[0].with_suffix(".pdf")
-        if not files[0].is_file():
-            raise DocError(f"没有 {files[0]}")
-        if a.dry_run:
-            print(f"转换 {files[0]} → {out}")
-            return 0
-        out.parent.mkdir(parents=True, exist_ok=True)
-        print(convert.office(files[0], out))
-        return 0
+        convert.check(files[0], out)
+        return save_new(a, f"转换 {files[0]}（原件不动）", out, lambda at: convert.office(files[0], at))
     made = convert.run(a.pdf, files, out=path(a.out) if a.out else None, pages=a.pages or "", text=a.text or "", password=keychain.fetch(a.password) if a.password else "", quality=a.quality)
     plan = Plan(f"PDF {a.pdf}")
     for at, raw in made:
@@ -747,7 +795,7 @@ def cmd_finalize(a, cfg: Config) -> int:
             raise DocError(f"{archive.label(x)} 没有可以定稿的{role}文件")
     if kind == "报价" and (archive.INSIDE in f.parts or "底价" in f.stem):
         raise DocError(f"{f.name} 是内部底价，不能按报价定稿；底价加 --kind 底价")
-    plan = finalize.run(cfg, f, kind, a=x if x and x["kind"] == kind or kind == "底价" else None, pdf=not a.no_pdf, sample=path(a.sample) if a.sample else None, out=path(a.out) if a.out else None)
+    plan = finalize.run(cfg, f, kind, a=x if x and x["kind"] == kind or kind == "底价" else None, pdf=not a.no_pdf, preview=idle(a), sample=path(a.sample) if a.sample else None, out=path(a.out) if a.out else None)
     return finish(a, plan)
 
 
@@ -817,40 +865,40 @@ def cmd_config(a, cfg: Config) -> int:
             ok = keychain.exists(a.name)
             print("钥匙串里有" if ok else "钥匙串里没有")
             return 0 if ok else 1
-        if a.dry_run:
-            print(f"{'存入' if a.do == 'set' else '删除'}钥匙串凭据 {a.name}")
-            return 0
-        if a.do == "set":
+        what = f"{'存入' if a.do == 'set' else '删除'}钥匙串凭据 {a.name}（不能撤销）"
+        if not a.json:
+            print(what)
+        go = agree(a, f"{'存入' if a.do == 'set' else '删除'}凭据 {a.name}")
+        if go and a.do == "set":
             if not tty():
                 raise DocError("存凭据要在终端里运行，由系统询问内容")
             keychain.store(a.name)
-        else:
-            if not a.yes and not (tty() and ask(f"从钥匙串删除 {a.name}？不能撤销 [y/N]").lower() == "y"):
-                print("没有删除；确认无误后加 -y", file=sys.stderr)
-                return NOT_RUN
+        elif go:
             keychain.remove(a.name)
-        print("✓ 完成")
-        return 0
+        if a.json:
+            dump({"操作": what, "已执行": go})
+        elif go:
+            print("✓ 完成")
+        return 0 if go else declined(a)
     if a.action == "backup":
         at = path(a.file) if a.file else config.home() / "backup" / f"{config.today()}.db"
-        if a.dry_run:
-            print(f"备份到 {at}")
-            return 0
-        db.backup(at)
-        print(f"✓ 备份到 {at}，含内部成本，不要外发；原件和私有模板另外备份")
-        return 0
+        if not db.path().is_file():
+            raise DocError("还没有档案库，没有可以备份的")
+        return save_new(a, "备份档案库", at, db.backup, ["含内部成本，不要外发；原件和私有模板另外备份"])
     f = path(a.file)
-    count = db.verify(f)
-    print(f"{f.name}：" + "，".join(f"{n} {c}" for n, c in zip(("档案", "版本", "文件", "关联", "计数", "进价", "组合"), count.values())))
-    if a.dry_run:
-        return 0
-    if not a.yes and not (tty() and ask("用它替换现在的档案库？会先备份现在的 [y/N]").lower() == "y"):
-        print("没有恢复；确认无误后加 -y", file=sys.stderr)
-        return NOT_RUN
-    with journal.lock():
-        kept = db.restore(f)
-    print(f"✓ 已恢复{f'；原来的库在 {kept}' if kept else ''}；恢复前的操作不能再撤销")
-    return 0
+    count = dict(zip(("档案", "版本", "文件", "关联", "计数", "进价", "组合"), db.verify(f).values()))
+    if not a.json:
+        print(f"{f.name}：" + "，".join(f"{n} {c}" for n, c in count.items()))
+        print("  用它替换现在的档案库（会先备份现在的）")
+    go, kept = agree(a, "用这份备份替换现在的档案库"), None
+    if go:
+        with journal.lock():
+            kept = db.restore(f)
+    if a.json:
+        dump({"备份": str(f), "内容": count, "已执行": go, "原来的库": str(kept or "")})
+    elif go:
+        print(f"✓ 已恢复{f'；原来的库在 {kept}' if kept else ''}；恢复前的操作不能再撤销")
+    return 0 if go else declined(a)
 
 
 def config_base(a, cfg: Config) -> int:
@@ -897,22 +945,19 @@ def cmd_undo(a, cfg: Config) -> int:
     op = journal.find(a.id or "")
     why = journal.conflicts(op)
     if a.json:
-        go = a.yes and not a.dry_run and not why
+        go = not why and agree(a)
         if go:
             journal.undo(op)
         dump({"编号": op["id"], "操作": op["title"], "冲突": why, "已撤销": go})
-        return 2 if why else 0 if go or a.dry_run else NOT_RUN
+        return 2 if why else 0 if go else declined(a)
     print(f"撤销 {op['id']}  {op['title']}")
     for s in reversed(op["steps"]):
         if s["kind"] != "row" or s["note"]:
             print(f"  退回 {journal.Step(**{k: s[k] for k in ('kind', 'path', 'source', 'note', 'before')}).line()}")
     if why:
         raise DocError("不能撤销：\n  " + "\n  ".join(why))
-    if a.dry_run:
-        return 0
-    if not a.yes and not (tty() and ask("撤销？[y/N]").lower() == "y"):
-        print("没有撤销；确认无误后加 -y", file=sys.stderr)
-        return NOT_RUN
+    if not agree(a):
+        return declined(a)
     journal.undo(op)
     print("✓ 已撤销")
     return 0
@@ -941,8 +986,8 @@ def hand_over(a, cfg: Config, words: str, t, project, files: list[Path]) -> int:
     name = a.agent or cfg.get("AI")
     print(text)
     print(f"\n以上内容会交给 {agent.AGENT[name]}（外部模型）" + (f"，它会读取 {len(files)} 个文件：{'、'.join(f.name for f in files)}" if files else ""))
-    if ask("确认打开？[y/N]").lower() != "y":
-        print("没有打开")
+    if ask("确认打开？只认 y [y/N]").lower() != "y":  # 会把内容发给外部模型，-y 不代替
+        print("已取消，没有打开")
         return NOT_RUN
     return agent.launch(cfg, name, text)
 
@@ -983,6 +1028,9 @@ def cmd_use(a, cfg: Config) -> int:
     return finish(a, plan)
 
 
+LATER = "旧格式要先用 Office 转换，执行时才打开"
+
+
 def cmd_fill(a, cfg: Config) -> int:
     from .engine import fill_docx, make_xlsx
 
@@ -991,33 +1039,92 @@ def cmd_fill(a, cfg: Config) -> int:
         raise DocError(f"「{t.name}」不能按数据填，用 doc use 复制后再填")
     sheet = t.path.suffix == ".xlsx"
     if not a.out or not a.values:
-        if sheet:
+        if a.yes:
+            raise DocError("要生成文件，输出和 --values 都要写；只查要填的内容时不用加 -y")
+        if sheet:  # project 直接解析这里的输出，不能多印别的
             print(t.sample.read_text(encoding="utf-8"))
             return 0
         return fill_docx.main([str(t.path), "--list"])
-    if sheet:
-        return make_xlsx.main([t.name, a.out, "--values", a.values])
-    return fill_docx.main([str(t.path), a.out, "--values", a.values])
+    out, left = path(a.out), []
+    if out.exists():
+        raise DocError(f"已经有 {out}，没有覆盖")
+    if not path(a.values).is_file():
+        raise DocError(f"没有 {path(a.values)}")
+    try:
+        values = json.loads(path(a.values).read_text(encoding="utf-8"))
+        if sheet:
+            raw = make_xlsx.to_bytes(make_xlsx.make(t.name, values))
+        else:
+            form = fill_docx.Template(t.path)
+            form.fill(values)
+            with tempfile.TemporaryDirectory(prefix="doc-fill-") as tmp:
+                at = Path(tmp) / f"a{out.suffix}"
+                form.save(at)
+                raw = at.read_bytes()
+            left = form.blanks()
+    except (ValueError, KeyError) as e:
+        raise DocError(f"没写：{e}") from None
+    return save_new(a, f"按数据填 {t.name}", out, put(raw), [f"还有 {len(left)} 处没填：{'、'.join(left)}"] if left else [], 1 if left else 0)
 
 
 def cmd_restyle(a, cfg: Config) -> int:
+    from lxml.etree import XMLSyntaxError
+
     from .engine import restyle_docx
+    from .engine.legacy import modern
 
     f = path(a.file)
     out = path(a.out) if a.out else f.with_name(f"{f.stem}_排版.docx")
+    if not f.is_file():
+        raise DocError(f"没有 {f}")
     if out.exists():
         raise DocError(f"已经有 {out}，没有覆盖")
-    return restyle_docx.main([str(f), str(out)])
+    title = f"统一样式 {f.name}（原件不动）"
+    if f.suffix.lower() == ".doc" and idle(a):
+        return save_new(a, title, out, put(b""), [LATER])
+    with tempfile.TemporaryDirectory(prefix="doc-restyle-") as tmp:
+        at = Path(tmp) / "a.docx"
+        try:
+            got = restyle_docx.restyle(modern(f), at)
+        except (KeyError, zipfile.BadZipFile, XMLSyntaxError) as e:
+            raise DocError(f"{f.name} 读不了：{e}") from None
+        raw = at.read_bytes()
+    notes = ["样式：" + "，".join(f"{k} {v}" for k, v in sorted(got["roles"].items()))]
+    if typed := got["typed_numbers"]:
+        notes.append(f"{len(typed)} 个标题保留手写的编号")
+    if not got["theme"]:
+        notes.append("文件没有主题，字体按软件的默认值显示")
+    return save_new(a, title, out, put(raw), notes)
 
 
 def cmd_form(a, cfg: Config) -> int:
     from .engine import xlsx_form_to_docx
 
-    got = [a.file, *([a.out] if a.out else [])]
-    for name in ("acceptance", "template", "columns", "title", "parties", "sheet"):
-        if v := getattr(a, name):
-            got += [f"--{name}", v]
-    return xlsx_form_to_docx.main(got) or 0
+    f = path(a.file)
+    card = path(a.template) if a.template else None
+    if (a.parties or a.title) and not (a.acceptance or card):
+        raise DocError("--parties 和 --title 要和 --acceptance 或 --template 一起用")
+    if card and (a.columns or a.parties):
+        raise DocError("--template 按样板的列和签字单位填，不用写 --columns 和 --parties")
+    for x in (f, card):
+        if x and not x.is_file():
+            raise DocError(f"没有 {x}")
+    out = path(a.out) if a.out else xlsx_form_to_docx.default_output(f, a.acceptance or card)
+    if out.exists() and (not a.out or any(x and out.samefile(x) for x in (f, card))):
+        raise DocError(f"已经有 {out}，没有覆盖；换一个输出文件名")
+    title, replace = f"将 {f.name} 转为 Word（原件不动）", bool(a.out)  # 指明的输出可以重做，一直如此
+    if idle(a) and any(x and x.suffix.lower() in (".xls", ".doc") for x in (f, card)):
+        return save_new(a, title, out, put(b""), [LATER], replace=replace)
+    with tempfile.TemporaryDirectory(prefix="doc-form-") as tmp:
+        at = Path(tmp) / "a.docx"
+        try:
+            got = xlsx_form_to_docx.make(f, at, sheet=a.sheet, acceptance=a.acceptance, parties=a.parties, title=a.title, columns=a.columns, template=card)
+        except (ValueError, KeyError, zipfile.BadZipFile) as e:
+            raise DocError(f"{f.name} 转不了：{e}") from None
+        raw = at.read_bytes()
+    notes = ["清单没有验收栏和签字栏，照原样转换；要做验收单加 --acceptance 设备 或 --acceptance 软件"] if got["plain"] else []
+    notes += [f"{k}：{v}" for k, v in got["info"].items() if v not in (None, "", [], {})]
+    return save_new(a, title, out, put(raw, replace), notes, replace=replace)
 
 
 # ── 解析器 ──────────────────────────────────────────
@@ -1034,6 +1141,17 @@ class Parser(argparse.ArgumentParser):
         super().__init__(*args, **{**kw, "add_help": False, "formatter_class": argparse.RawDescriptionHelpFormatter})
         self._optionals.title, self._positionals.title = "选项", "参数"
 
+    def top(self) -> str:
+        """doc -h：命令按做事的顺序分组。"""
+        from .describe import EXAMPLES
+
+        out = ["用法：doc [命令] [选项]", "", self.description, "", f"  {pad('doc', 12)}打开选择界面；非终端里只显示现状和下一步"]
+        for name, names in GROUPS.items():
+            out += ["", name, *(f"  {pad(n, 12)}{COMMANDS[n]}" for n in names)]
+        out += ["", "选项", *(f"  {pad(', '.join(x.option_strings), 12)}{x.help}" for x in self._actions if x.option_strings)]
+        out += ["", "示例", *(f"  {x}" for x in EXAMPLES["doc"]), "", self.epilog]
+        return "\n".join(out) + "\n"
+
     def words(self, *names: str, words: dict[str, str], **kw) -> argparse.Action:
         x = self.add_argument(*names, choices=list(words), **kw)
         x.words = words
@@ -1045,6 +1163,10 @@ class Parser(argparse.ArgumentParser):
         raise DocError(f"{message}\n用法见 {self.prog} -h")
 
     def format_help(self) -> str:
+        from .describe import EXAMPLES
+
+        if self.prog == "doc":
+            return self.top()
         text = super().format_help().replace("usage: ", "用法：", 1)
         text = re.sub(r"^(参数|选项|命令|动作):$", r"\1", text, flags=re.M)
         for x in self._actions:
@@ -1054,6 +1176,9 @@ class Parser(argparse.ArgumentParser):
                 size = max(16, *(width(k) + 2 for k in words))
                 rows = "\n".join(f"  {pad(k, size)}{v}" for k, v in words.items())
                 text += f"\n{flag}{f' 的{what}' if what else ''} 可选\n{rows}\n"
+        text += "\n示例\n" + "\n".join(f"  {x}" for x in EXAMPLES[self.prog]) + "\n"
+        if any("--yes" in x.option_strings for x in self._actions):
+            text += "\n写文件前先列预览再确认；-n 不执行，返回 0；非交互时没有 -y 不执行，返回 3\n"
         return text
 
 
@@ -1065,8 +1190,9 @@ def parser() -> Parser:
     write.add_argument("-y", "--yes", action="store_true", help="跳过确认，直接执行")
     write.add_argument("-n", "--dry-run", action="store_true", help="仅预览改动，不执行")
     top = Parser(prog="doc", parents=[common], description="doc：工作文档的模板、报价、合同、检查、定稿和档案",
-                 epilog="不带参数进入选择界面。会改文件的命令先列出预览，非交互时加 -y 才执行；退出码 1 表示有要处理的内容，2 表示没有做成，3 表示仅预览、没有执行。\n"
-                        "--describe、--describe-commands 供 can 读取，--print-completion 输出 zsh 补全。")
+                 epilog="会写文件的命令先列出预览再确认：-n 仅预览，-y 跳过确认（照样检查）；非交互时没有 -y 不执行。\n"
+                        "退出码：0 完成或仅预览，1 有要处理的内容，2 没有做成，3 没有确认、没有执行，130 取消。\n"
+                        "--describe、--describe-commands 供 can 读取，--print-completion [zsh] 输出 zsh 补全。")
     sub = top.add_subparsers(dest="command", metavar="<命令>", title="命令", parser_class=Parser)
 
     def cmd(name: str, *parents) -> Parser:
@@ -1332,16 +1458,16 @@ def parser() -> Parser:
     arg(c, "project", metavar="项目", help="项目文件夹名或关键词")
     arg(c, "--as", metavar="限定词", dest="qualifier", default="", help="指定文件名中的限定词（默认按模板规则）")
     arg(c, "--from", metavar="来源", dest="pick", default="", help="手选模板来源，或版本说明里的关键词", notes={"": library.SCOPE})
-    c = cmd("fill")
+    c = cmd("fill", write)
     arg(c, "template", metavar="模板", help="模板名（不写输出时列出要填的内容）")
     arg(c, "out", nargs="?", metavar="输出", help="输出文件（.docx 或 .xlsx，不覆盖已有文件）")
     arg(c, "--values", metavar="值.json", help="要填的数据")
-    c = cmd("restyle")
+    c = cmd("restyle", write)
     arg(c, "file", metavar="文件", help="Word 文件（不修改原件）")
     arg(c, "out", nargs="?", metavar="输出", help="输出文件（默认在原名后加 _排版）")
-    c = cmd("form")
+    c = cmd("form", write)
     arg(c, "file", metavar="清单", help="Excel 清单或验收单")
-    arg(c, "out", nargs="?", metavar="输出", help="输出文件（默认放在清单旁边）")
+    arg(c, "out", nargs="?", metavar="输出", help="输出文件（默认放在清单旁边，指明的文件已有时替换）")
     c.words("--acceptance", words=ACCEPT, metavar="种类", help="将普通清单做成哪种验收单")
     arg(c, "--template", metavar="样板", help="照现成的 Word 验收单填写")
     arg(c, "--columns", metavar="列", help="仅取这些列（如 序号,名称,规格,数量）")
@@ -1358,7 +1484,7 @@ def main(argv: list[str] | None = None) -> int:
             from . import tui
 
             return tui.helper(argv[1:])
-        if argv in (["--describe"], ["--describe-commands"], ["--print-completion"]):
+        if argv in (["--describe"], ["--describe-commands"], ["--print-completion"], ["--print-completion", "zsh"]):
             from . import describe
 
             describe.emit(argv[0], parser())
@@ -1370,13 +1496,18 @@ def main(argv: list[str] | None = None) -> int:
         cfg = config.load()
         journal.scope(cfg.root)
         if a.command is None:
-            if not tty():
-                return main(["list", *argv])
             from . import tui
 
+            if a.json or not tty():
+                got = tui.status(cfg)
+                dump(got) if a.json else print(table([[k, v] for k, v in got.items()]))
+                return 0
             return tui.run(cfg)
         return a.run(a, cfg)
     except SystemExit as e:  # 引擎用 sys.exit 报错
+        if isinstance(e.code, str) and "--json" in argv:
+            dump({"错误": e.code})
+            return 2
         if isinstance(e.code, str):
             print(f"✗ {e.code}", file=sys.stderr)
             return 2

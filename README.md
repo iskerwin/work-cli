@@ -4,9 +4,11 @@
 
 ```
 uv sync
-uv run doc            # 选择界面（fzf，没有时用编号菜单）
-uv run doc -h         # 每个命令、选项和固定词都有说明
+uv run doc            # 选择界面（fzf，没有时用编号菜单），顶部是现状和下一步
+uv run doc -h         # 命令按做事的顺序分组；每个命令、选项和固定词都有说明和示例
 ```
+
+不在终端里运行 `doc`（脚本、管道）只显示根目录、档案数、待处理数和下一步，不写文件，也不列标题和客户；加 `--json` 输出 JSON。要模板清单用 `doc list`。
 
 ## 一份报价到合同
 
@@ -27,9 +29,13 @@ doc contract sign HT-202612-001 扫描件.pdf -y      # 人工确认签署
 
 ## 约定
 
-- 会改文件的命令先列预览，确认后才执行；非交互时加 `-y`，`-n` 只看。都能 `doc undo`，后面又改过的文件不会被覆盖。
-- 退出码：0 完成，1 有要处理的内容，2 没做成，3 只预览、没有执行。
-- 不发送文件，不加盖印章，不认定是否签署。打开 Claude 或 Codex 前要在终端里确认。
+- 会写文件的命令先列预览，再问 `[y/N]`：只有 `y`、`yes`、`是` 算同意，回车就是不做。`-n` 只看，不留下任何改动，返回 0；`-y` 跳过确认，该检查的照样检查；非交互（含 `--json`）又没有 `-y` 时不执行，返回 3。
+- 退出码：0 完成或仅预览，1 有要处理的内容（如还有空没填，文件已生成），2 没做成，3 没有确认、没有执行，130 取消。
+- 进档案库和项目的改动都能 `doc undo`，后面又改过的文件不会被覆盖。`fill`、`restyle`、`form`、`convert`、`config backup` 只另存新文件，不记历史，不要了直接删；`config secret` 和 `config restore` 不能撤销。
+- 已有的文件不覆盖。例外：`form` 指明输出文件时可以重做，预览里会写「替换已有文件」。
+- `doc fill <模板>` 只列要填的内容，始终只读；写了输出和 `--values` 才生成，脚本里要加 `-y`。`restyle`、`form`、`convert 输入 输出` 和 `config backup` 在脚本里也要加 `-y`（以前不用）。
+- 只预览时不为生成 PDF、转换旧格式打开 Office。例外：`finalize` 的源文件是旧 .doc、.xls，或用了 `--sample` 时，要先用 Office 打开临时副本才能检查。
+- 不发送文件，不加盖印章，不认定是否签署。打开 Claude 或 Codex 会把内容发给外部模型，要在终端里单独回答 `y`（`yes`、`是` 不算），没有 `-y` 可以代替。
 - 金额用十进制计算：进价最多 4 位小数，单价不取整，行金额四舍五入到分。
 
 ## 数据位置
@@ -42,14 +48,14 @@ doc contract sign HT-202612-001 扫描件.pdf -y      # 人工确认签署
 | 公司、客户、供应商、联系人 | `<根目录>/00_基础资料/` | `doc config set 基础资料目录=…` |
 | 密码 | macOS 钥匙串 | |
 
-`doc config backup` 备份档案库；原件和私有模板要另外备份。
+`doc config backup -y` 备份档案库；原件和私有模板要另外备份。
 
 ## 开发
 
 ```
 uv run pytest                                       # 不打开 Office
 DOC_OFFICE_TESTS=1 uv run pytest tests/test_office.py   # 真的用 Word、Excel 和系统识别
-uv run doc --print-completion > completions/_doc    # 改了命令后重新生成
+uv run doc --print-completion zsh > completions/_doc    # 改了命令后重新生成
 ```
 
 切换入口后用 `can --catalog` 刷新命令目录，再用 `can --check` 核对登记。

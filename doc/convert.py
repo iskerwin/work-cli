@@ -18,18 +18,32 @@ PDF = {"合并": "按顺序合并成一份（可混入图片）", "拆分": "每
 FONTS = ("/Library/Fonts/Arial Unicode.ttf", "/System/Library/Fonts/Supplemental/Arial Unicode.ttf")
 
 
-def office(source: Path, out: Path) -> Path:
-    """用 Word 或 Excel 打开副本另存；源文件不动。"""
+# 和 office_convert.sh 里认的一致
+OFFICE = {".doc": (".pdf", ".docx"), ".docx": (".pdf",), ".dotx": (".pdf", ".docx"), ".xls": (".pdf", ".xlsx"), ".xlsx": (".pdf", ".xlsx"), ".xlsm": (".pdf", ".xlsm")}
+
+
+def check(source: Path, out: Path) -> None:
+    """能不能转换；不打开 Office，预览也用它。"""
+    if not source.is_file():
+        raise DocError(f"没有 {source}")
     if sys.platform != "darwin":
         raise DocError("转换要用 macOS 上的 Word 或 Excel")
     if out.exists():
         raise DocError(f"已经有 {out}，没有覆盖")
-    if source.suffix.lower() == ".dotx" and out.suffix.lower() == ".pdf" or source.suffix.lower() in (".doc", ".docx", ".xls", ".xlsx", ".xlsm", ".dotx"):
-        got = subprocess.run(["zsh", str(SCRIPT), str(source), str(out)], capture_output=True, text=True, check=False)
-        if got.returncode or not out.is_file():
-            raise DocError(f"{source.name} 转换失败：{(got.stderr or got.stdout).strip()[-400:]}")
-        return out
-    raise DocError(f"不会转换 {source.suffix} 文件")
+    a, b = source.suffix.lower(), out.suffix.lower()
+    if a not in OFFICE:
+        raise DocError(f"不会转换 {source.suffix or '没有后缀的'} 文件")
+    if b not in OFFICE[a]:
+        raise DocError(f"{a} 只能转成 {'、'.join(OFFICE[a])}，不能转成 {b or '没有后缀的文件'}")
+
+
+def office(source: Path, out: Path) -> Path:
+    """用 Word 或 Excel 打开副本另存；源文件不动。"""
+    check(source, out)
+    got = subprocess.run(["zsh", str(SCRIPT), str(source), str(out)], capture_output=True, text=True, check=False)
+    if got.returncode or not out.is_file():
+        raise DocError(f"{source.name} 转换失败：{(got.stderr or got.stdout).strip()[-400:]}")
+    return out
 
 
 def office_bytes(data: bytes, suffix: str, to: str) -> bytes:

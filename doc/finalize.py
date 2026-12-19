@@ -22,8 +22,8 @@ def clean(raw: bytes) -> bytes:
         return library.clean_package({n: z.read(n) for n in z.namelist()})
 
 
-def run(cfg: Config, source: Path, kind: str, *, a: dict | None = None, pdf: bool = True, sample: Path | None = None, out: Path | None = None) -> Plan:
-    """返回计划：生成哪些文件、有哪些要确认的地方。"""
+def run(cfg: Config, source: Path, kind: str, *, a: dict | None = None, pdf: bool = True, preview: bool = False, sample: Path | None = None, out: Path | None = None) -> Plan:
+    """返回计划：生成哪些文件、有哪些要确认的地方。preview：不会执行，不为 PDF 打开 Office。"""
     if kind not in FORMAT:
         raise DocError(f"种类可选：{'、'.join(FORMAT)}")
     title = archive.label(a) if a else source.name
@@ -82,6 +82,9 @@ def run(cfg: Config, source: Path, kind: str, *, a: dict | None = None, pdf: boo
         if want == ".pdf":
             if not pdf:
                 plan.notes.append("没有生成 PDF（加了 --no-pdf）")
+                continue
+            if preview:
+                plan.notes.append(f"还会生成 {folder / f'{stem}_定稿.pdf'}，执行时才用 Office 转换和检查")
                 continue
             data = convert.office_bytes(raw, suffix, ".pdf")
             data = _plain_pdf(data)

@@ -36,7 +36,7 @@ while true; do
     keys=$REPLY
     _ui_fzf_keys cyn '^/' 预览
     out=$(print -r -- "$rows" | fzf "${_ui_fzf_opts[@]}" --height=100% --delimiter=$'\t' --with-nth=2 \
-        --query="$query" --print-query --input-label="$title" --list-label="$keys" --preview-label="$REPLY" \
+        --header="$(<$DOC_TUI_STATE/head)" --query="$query" --print-query --input-label="$title" --list-label="$keys" --preview-label="$REPLY" \
         --preview="$self preview {1}" --preview-window='right,50%,wrap,<100(down,50%,wrap)' \
         --bind="load:transform-input-label($self label)" \
         --bind="tab:transform($self view 1)" --bind="btab:transform($self view -1)" \
