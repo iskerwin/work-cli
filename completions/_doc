@@ -1,0 +1,775 @@
+#compdef doc
+# 由 doc --print-completion 生成，不要手改；改了命令后重新生成（tests 会核对）
+
+_doc_quote_set() {
+  local -a fields=( '标题:报价标题' '客户:客户名称' '项目:项目名称' '报价单位:我方公司全称' '联系人:我方联系人和电话' '报价日期:报价日期' '有效期:报价有效期' '系数:默认报价系数' '最低毛利率:低于它时提醒' '计税:含税、未税 或 并列' '取整:分 或 元' '结构:简单、分项、多级 或 多表' '安装:安装费算法（如 按台=50/台）' '安装税率:安装费的税率' '折扣:对未锁价的项打折（如 0.95）' '目标总价:含税总价调到多少（未锁价的按比例调）' '采用方案:采用哪个备选方案' )
+  local -a found=( '含税:单价和金额都含税（默认）' '未税:单价和金额不含税，税金另列' '并列:含税、未税金额和税额并列' )
+  if compset -P '计税='; then _describe -t values '计税' found; return; fi
+  local -a found=( '分:单价不取整，行金额四舍五入到分（默认）' '元:单价先取整到元' )
+  if compset -P '取整='; then _describe -t values '取整' found; return; fi
+  local -a found=( '简单:一张表，不分项' '分项:按设备、安装、服务等分项小计（默认）' '多级:分项用 / 分级，逐级小计（如 弱电/监控）' '多表:每个一级分项一张表，另有汇总表' )
+  if compset -P '结构='; then _describe -t values '结构' found; return; fi
+  local -a found=( '不计:不算安装费（默认）' '含价:单价已含安装，只写明不另收' '比例:按材料报价的百分比（如 比例=15%）' '按台:按每个单位多少元（如 按台=50/台，几种单位用分号隔开）' '固定:整单一笔（如 固定=3000）' )
+  if compset -P '安装='; then _describe -t values '安装' found; return; fi
+  if compset -P '*='; then _message 值; return; fi
+  _describe -t fields 设置 fields -S '='
+}
+_doc_fields() {
+  local -a fields=( '标题:档案标题' '对方:客户或供应商名称' '项目:所属项目' '金额:含税金额' '日期:签订或编制日期' '到期:到期日期，用于提醒' '备注:补充说明' '编号:档案编号（留空为无号）' )
+  if compset -P '*='; then _message 值; return; fi
+  _describe -t fields 字段 fields -S '='
+}
+_doc_settings() {
+  local -a fields=( '根目录:公司文件夹所在的目录（如 ~/Work）' '客户项目目录:公司下存放项目的文件夹名' '基础资料目录:根目录下共享资料的文件夹名' '所属公司:默认使用的公司名' '导出目录:不属于项目的文件放哪里（默认 ~/Outputs/doc）' '报价系数:报价 = 进价 × 系数' '最低毛利率:低于它时提醒' '取整:单价是否取整：分 或 元' '计税:报价单显示方式：含税、未税 或 并列' '货物税率:设备、材料的默认税率' '安装税率:安装、施工的默认税率' '服务税率:软件、技术服务的默认税率' '报价有效期:报价单默认有效期' '编号格式:自动编号的写法，可用 {公司}、{类型}、{年}、{年月}、{序号:3}' '编号重置:序号何时从 1 开始：年月、年 或 连续' '公司代号:编号里 {公司} 的写法' '提醒天数:到期前几天开始提醒' '文档风格:默认风格：商务简约、正式规范 或 技术方案' 'AI:ask 和 new 默认打开哪个：claude 或 codex' )
+  local -a found=( '分:单价不取整，行金额四舍五入到分（默认）' '元:单价先取整到元' )
+  if compset -P '取整='; then _describe -t values '取整' found; return; fi
+  local -a found=( '含税:单价和金额都含税（默认）' '未税:单价和金额不含税，税金另列' '并列:含税、未税金额和税额并列' )
+  if compset -P '计税='; then _describe -t values '计税' found; return; fi
+  local -a found=( '商务简约:微软雅黑，浅灰表头，适合报价和清单' '正式规范:黑体标题、宋体正文，适合合同和通知' '技术方案:蓝色标题，适合方案书' )
+  if compset -P '文档风格='; then _describe -t values '文档风格' found; return; fi
+  local -a found=( '年月:每月从 1 开始（默认）' '年:每年从 1 开始' '连续:一直往后编' )
+  if compset -P '编号重置='; then _describe -t values '编号重置' found; return; fi
+  local -a found=( 'claude:用 Claude Code' 'codex:用 Codex' )
+  if compset -P 'AI='; then _describe -t values 'AI' found; return; fi
+  if compset -P '*='; then _message 值; return; fi
+  _describe -t fields 设置 fields -S '='
+}
+_doc_base() {
+  local -a fields=( '单位:单位名称' '姓名:联系人姓名' '职务:职务' '电话:单位电话' '邮箱:电子邮箱' '备注:补充说明' '名称:全称，和营业执照一致' '简称:常用叫法' '统一社会信用代码:18 位' '地址:注册或通讯地址' '开户银行:开户行全称' '银行账号:收款账号' '法定代表人:姓名' )
+  if compset -P '*='; then _message 值; return; fi
+  _describe -t fields 字段 fields -S '='
+}
+_doc_item() {
+  local -a fields=( '名称:产品或费用名称（必填）' '数量:数量' '单位:计量单位' '进价:含税进价，最多 4 位小数' '进项税率:进项税率' '系数:单独的报价系数' '单价:含税报价，写了就锁价' '税率:销项税率' '品牌:品牌' '规格型号:规格或型号' '供应商:供应商名称' '分项:所属分项' '备注:对外备注' '内部备注:内部备注' '范围:仅内部 或 仅对外' )
+  local -a scopes=( '仅内部:只算成本，不对外' '仅对外:只报价，没有成本' )
+  compset -P '*[,，]'
+  if compset -P '范围='; then _describe -t scopes 范围 scopes; return; fi
+  if compset -P '*='; then _message 值; return; fi
+  _describe -t fields 字段 fields -S '='
+}
+_doc_change() { if compset -P '*:'; then _doc_item; else _message '编号:字段=值'; fi }
+_doc_option() { if compset -P '*:*:'; then _doc_item; else _message '方案:编号:字段=值'; fi }
+_doc_relate() {
+  local -a shares=( '金额:按报价金额分摊到各项单价' '数量:按数量分摊到各项单价' )
+  local -a how=( '仅内部:只算成本，不归入报价项' '分摊:分摊到未锁价的单价' )
+  if compset -P '*=分摊:'; then _describe -t shares 分摊方式 shares; elif compset -P '*='; then _describe -t how 归入 how; else _message '成本=归入'; fi
+}
+_doc_link() {
+  local -a kinds=( '依据:本份依据对方编制（如合同依据报价）' '补充:本份补充对方（如补充协议）' '替代:本份替代对方' '相关:其他关联' )
+  if compset -P '*:'; then _describe -t kinds 关系 kinds; else _message '档案:关系'; fi
+}
+_doc_side() {
+  local -a sides=( '内部:采用底价单里的值' '对外:采用报价单里的值' )
+  if compset -P '*='; then _describe -t sides 一边 sides; else _message '项.字段=一边'; fi
+}
+_doc_need() {
+  local -a stages=( '前期:调研、方案和报价' '合同:合同和清单' '施工:开工、施工和变更' '验收:验收、培训和移交' )
+  local -a needs=( '必备:缺少时列出' '按需:用到时再做' )
+  if compset -P '*:*:'; then _describe -t needs 要求 needs; elif compset -P '*:'; then _message 文件; else _describe -t stages 阶段 stages -S ':'; fi
+}
+_doc_system() {
+  local -a systems=( '火灾报警:消防主机接入和报警' '消防水:水压、水位和泵房监测' '电气火灾:电气火灾监测' '视频监控:摄像机、存储和平台' '门禁管理:门禁点位和权限' '综合布线:线缆、配线和链路' '网络工程:交换、无线和 IP 规划' '公共广播:背景音乐和应急广播' '停车场管理:车道、识别和收费' )
+  compset -P '*[,，、]'
+  _describe -t systems 系统 systems
+}
+_doc_templates() {
+  local -a templates=( '购销合同:合同，合同' '项目合同:合同，合同' '服务合同:合同，合同、质保维保协议' '报价单:报价采购，报价单' '底价单:报价采购，成本测算' '设备清单:清单，合同设备清单' '移交清单:清单，移交清单' '项目设备清单:清单，项目设备清单' '调研勘测表:方案，现场勘察记录' '智慧消防方案书:方案，技术方案' '施工实施方案:方案，施工方案' '开工报告:施工，开工报告' '隐蔽工程验收记录:施工，隐蔽工程验收记录' '变更签证:施工，变更签证' '设备材料验收清单:验收，到货验收记录、到货签收记录' '设备安装验收单:验收，设备安装验收单' '软件验收单:验收，验收单' '培训验收单:验收，培训记录' '竣工验收单:验收，竣工验收记录' '运维巡检表:运维，维保记录' '通知:行政，行政文件' '会议纪要:行政，周报与会议纪要' )
+  _describe -t templates 模板 templates
+}
+
+_doc_cmd_list() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    '::关键词: ' \
+    '(--archive)--archive[列出档案（默认列出模板）]' \
+    '(--kind)--kind[仅列出该种类的档案]:种类:((报价\:'\''报价单和它的内部底价'\'' 合同\:'\''购销、工程、服务等合同'\'' 协议\:'\''补充、保密和合作协议'\'' 底价\:'\''单独的底价单或成本测算'\'' 方案\:'\''方案书和施工方案'\'' 清单\:'\''设备、移交等清单'\'' 验收\:'\''各类验收单和记录'\'' 通知\:'\''通知、函和纪要'\'' 采购\:'\''采购单和供应商报价'\'' 其他\:'\''其他文件'\''))' \
+    '(--state)--state[仅列出该状态的档案]:状态:((草稿\:'\''正在报价'\'' 待确认\:'\''等对方回复，或历史文件等人工核对'\'' 待签署\:'\''内容已定，等双方签署'\'' 已签署\:'\''已收到双方签署件'\'' 履行中\:'\''正在履行（进度和付款由 project、stock 管）'\'' 已完成\:'\''双方义务履行完毕'\'' 已终止\:'\''提前解除或终止'\'' 已作废\:'\''不再使用'\'' 已定稿\:'\''已生成定稿文件'\'' 已报出\:'\''已发给客户'\'' 已成交\:'\''客户接受，可转合同'\'' 未成交\:'\''没有成交'\''))' \
+    '(--company)--company[仅列出该公司的档案]:公司: ' \
+    '(--project)--project[仅列出该项目的档案]:项目: ' \
+    '(--since)--since[指定起始日期（如 2026-01-01）]:日期: ' \
+    '(--until)--until[指定截止日期]:日期: ' \
+    '(--due)--due[列出快到期和久未签署的档案]' \
+    '(--export)--export[导出档案 Excel（默认存到导出目录，不覆盖已有文件）]::文件:_files'
+}
+_doc_cmd_show() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    ':模板或档案:_doc_templates'
+}
+_doc_cmd_new() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    ':模板或需求:_doc_templates' \
+    '*:需求: ' \
+    '(--project)--project[参考这个项目（不含内部资料）]:项目: ' \
+    '(--agent)--agent[打开哪个模型（默认取设置，打开前会确认）]:模型:((claude\:'\''用 Claude Code'\'' codex\:'\''用 Codex'\''))' \
+    '(--plan)--plan[仅列出建议步骤，不打开模型]'
+}
+_doc_cmd_ask() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    ':要求: ' \
+    '*:文件:_files' \
+    '(--agent)--agent[打开哪个模型（默认取设置，打开前会确认）]:模型:((claude\:'\''用 Claude Code'\'' codex\:'\''用 Codex'\''))' \
+    '(--plan)--plan[仅列出建议步骤，不打开模型]' \
+    '(--allow-internal)--allow-internal[允许把内部资料交给模型（默认拒绝）]'
+}
+_doc_cmd_edit() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    ':档案: ' \
+    '*--set[修改字段（可重复，值留空为清除）]:字段=值:_doc_fields' \
+    '(--state)--state[修改状态（不同种类可用的不同）]:状态:((草稿\:'\''正在报价'\'' 待确认\:'\''等对方回复，或历史文件等人工核对'\'' 待签署\:'\''内容已定，等双方签署'\'' 已签署\:'\''已收到双方签署件'\'' 履行中\:'\''正在履行（进度和付款由 project、stock 管）'\'' 已完成\:'\''双方义务履行完毕'\'' 已终止\:'\''提前解除或终止'\'' 已作废\:'\''不再使用'\'' 已定稿\:'\''已生成定稿文件'\'' 已报出\:'\''已发给客户'\'' 已成交\:'\''客户接受，可转合同'\'' 未成交\:'\''没有成交'\''))' \
+    '*--link[关联另一份档案（可重复，关系默认 相关）]:档案\:关系:_doc_link'
+}
+_doc_cmd_template_list() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]'
+}
+_doc_cmd_template_show() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    ':模板:_doc_templates' \
+    '(--scope)--scope[模板给谁用]:范围:((客户\:'\''只给这个客户用，最优先'\'' 项目\:'\''只给这个项目用'\'' 公司\:'\''这家公司都用'\''))' \
+    '(--owner)--owner[公司、项目或客户的名称]:名称: '
+}
+_doc_cmd_template_add() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    ':文件:_files' \
+    '(--as)--as[存成哪种模板（如 购销合同）]:模板:_doc_templates' \
+    '(--scope)--scope[模板给谁用]:范围:((客户\:'\''只给这个客户用，最优先'\'' 项目\:'\''只给这个项目用'\'' 公司\:'\''这家公司都用'\''))' \
+    '(--owner)--owner[公司、项目或客户的名称]:名称: ' \
+    '(--note)--note[这一版的说明]:说明: ' \
+    '(--keep)--keep[原样保存，不换成变量（文件里的真实信息会留着）]'
+}
+_doc_cmd_template_compare() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    ':模板:_doc_templates' \
+    '(--scope)--scope[模板给谁用]:范围:((客户\:'\''只给这个客户用，最优先'\'' 项目\:'\''只给这个项目用'\'' 公司\:'\''这家公司都用'\''))' \
+    '(--owner)--owner[公司、项目或客户的名称]:名称: ' \
+    '(--version)--version[原来的版本（默认上一版）]:版本: ' \
+    '(--to)--to[比较到哪一版（默认当前版）]:版本: '
+}
+_doc_cmd_template_preview() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    ':模板:_doc_templates' \
+    '(--scope)--scope[模板给谁用]:范围:((客户\:'\''只给这个客户用，最优先'\'' 项目\:'\''只给这个项目用'\'' 公司\:'\''这家公司都用'\''))' \
+    '(--owner)--owner[公司、项目或客户的名称]:名称: ' \
+    '(--version)--version[预览哪一版（默认当前版）]:版本: ' \
+    '(--style)--style[换成哪种风格（仅 Word）]:风格:((商务简约\:'\''微软雅黑，浅灰表头，适合报价和清单'\'' 正式规范\:'\''黑体标题、宋体正文，适合合同和通知'\'' 技术方案\:'\''蓝色标题，适合方案书'\''))' \
+    '(-o --out)-o[输出文件（写 .pdf 时用 Office 转换）]:文件:_files' \
+    '(-o --out)--out[输出文件（写 .pdf 时用 Office 转换）]:文件:_files'
+}
+_doc_cmd_template_rollback() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    ':模板:_doc_templates' \
+    '(--scope)--scope[模板给谁用]:范围:((客户\:'\''只给这个客户用，最优先'\'' 项目\:'\''只给这个项目用'\'' 公司\:'\''这家公司都用'\''))' \
+    '(--owner)--owner[公司、项目或客户的名称]:名称: ' \
+    '(--version)--version[改用哪一版（不删除其他版本）]:版本: '
+}
+_doc_cmd_template() {
+  local -a commands=( 'list:列出通用和私有模板' 'show:查看模板的版本和变量' 'add:从代表文件存一份私有模板' 'compare:比较两个版本' 'preview:另存一份用来预览' 'rollback:改用旧版本' )
+  if (( CURRENT == 2 )); then
+    _describe -t commands 动作 commands
+    [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--json[输出 JSON]'
+    return
+  fi
+  local cmd=$words[2]
+  shift words; (( CURRENT-- ))
+  case $cmd in
+    list) _doc_cmd_template_list ;;
+    show) _doc_cmd_template_show ;;
+    add) _doc_cmd_template_add ;;
+    compare) _doc_cmd_template_compare ;;
+    preview) _doc_cmd_template_preview ;;
+    rollback) _doc_cmd_template_rollback ;;
+  esac
+}
+_doc_cmd_quote_new() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    ':标题: ' \
+    '(--project)--project[项目文件夹名或关键词（省略则放导出目录）]:项目: ' \
+    '(--company)--company[所属公司（默认取项目的公司或设置）]:公司: ' \
+    '(--customer)--customer[客户名称、简称或编号]:客户: ' \
+    '(--no)--no[编号方式，或直接写编号（可用 stock 的单号；默认自动）]:编号:((自动\:'\''按公司、类型和月份自动编号（默认）'\'' 无\:'\''不编号'\''))' \
+    '*--from[导入明细（可重复；xlsx、xls、csv、docx、pdf、图片，或 stock price calc --json 的结果）]:文件:_files' \
+    '(--sheet)--sheet[指定读哪张工作表（默认全部可见的）]:工作表: ' \
+    '(--prices)--prices[清单里的单价怎么用]:价格:((参考\:'\''清单里的价格不采用（默认）'\'' 进价\:'\''清单里的价格是我方进价'\'' 报价\:'\''清单里的价格是对外报价'\''))' \
+    '*--item[添加明细（可重复，如 名称=网线,数量=380,单位=米,进价=2）]:字段=值,…:_doc_item' \
+    '*--set[修改报价设置（可重复）]:设置=值:_doc_quote_set' \
+    '(--match)--match[没有进价的按历史最近一次补上（逐项列出来源）]' \
+    '(--look)--look[文档风格（默认取设置）]:风格:((商务简约\:'\''微软雅黑，浅灰表头，适合报价和清单'\'' 正式规范\:'\''黑体标题、宋体正文，适合合同和通知'\'' 技术方案\:'\''蓝色标题，适合方案书'\''))'
+}
+_doc_cmd_quote_show() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    ':报价: ' \
+    '(--version)--version[查看哪一版（默认最新）]:版本: ' \
+    '(--plan)--plan[按备选方案计算]:方案: '
+}
+_doc_cmd_quote_edit() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    ':报价: ' \
+    '*--item[添加明细（可重复）]:字段=值,…:_doc_item' \
+    '*--change[修改明细（可重复，如 L1\:单价=560 或 C1\:进价=480；单价留空为解锁）]:编号\:字段=值,…:_doc_change' \
+    '*--remove[删除明细（成本停用但保留）]:编号: ' \
+    '*--relate[调整成本归入哪些报价项（如 C2=L1、C2=L1\:2;L3\:1、C5=分摊\:金额、C6=仅内部）]:成本=归入:_doc_relate' \
+    '*--option[添加备选方案（如 乙牌\:C1\:品牌=乙牌,进价=400）]:方案\:编号\:字段=值,…:_doc_option' \
+    '*--confirm[确认识别来的明细已核对（all 为全部）]:编号:((all\:'\''确认全部'\''))' \
+    '*--set[修改报价设置（可重复，值留空为清除）]:设置=值:_doc_quote_set' \
+    '(--match)--match[没有进价的按历史最近一次补上（逐项列出来源）]' \
+    '(--look)--look[文档风格（默认取设置）]:风格:((商务简约\:'\''微软雅黑，浅灰表头，适合报价和清单'\'' 正式规范\:'\''黑体标题、宋体正文，适合合同和通知'\'' 技术方案\:'\''蓝色标题，适合方案书'\''))'
+}
+_doc_cmd_quote_sync() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    ':报价: ' \
+    '::文件:_files' \
+    '*--resolve[逐项解决冲突（可重复，如 L1.数量=对外）]:项.字段=一边:_doc_side' \
+    '(--prefer)--prefer[全部冲突采用同一边]:一边:((内部\:'\''采用底价单里的值'\'' 对外\:'\''采用报价单里的值'\''))'
+}
+_doc_cmd_quote_compare() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    ':报价: ' \
+    '::另一份: ' \
+    '(--version)--version[原来的版本（默认上一版）]:版本: ' \
+    '(--to)--to[比较到哪一版（默认最新）]:版本: '
+}
+_doc_cmd_quote_price() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    '::关键词: ' \
+    '(--from)--from[导入供应商的报价（单价作为进价）]:文件:_files' \
+    '(--supplier)--supplier[供应商名称]:供应商: ' \
+    '(--sheet)--sheet[指定读哪张工作表]:工作表: ' \
+    '(--common)--common[列出常用明细]'
+}
+_doc_cmd_quote_expand() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    ':报价: ' \
+    '(--copies)--copies[组合的份数（默认 1）]:份数: ' \
+    '(--plan)--plan[按备选方案展开]:方案: ' \
+    '(--version)--version[展开哪一版（默认最新）]:版本: ' \
+    '(-o --out)-o[存成 JSON（不含价格）]:文件:_files' \
+    '(-o --out)--out[存成 JSON（不含价格）]:文件:_files'
+}
+_doc_cmd_quote() {
+  local -a commands=( 'new:新建报价，可从客户清单、底价单或 stock 测算导入' 'show:查看明细、成本、毛利和提醒' 'edit:修改明细、系数、安装、折扣、目标总价等' 'sync:合并底价单和报价单里的手工改动' 'compare:比较两个版本或两份报价' 'price:查询进价历史，或导入供应商报价' 'expand:按份数展开成物料清单，给 stock 用' )
+  if (( CURRENT == 2 )); then
+    _describe -t commands 动作 commands
+    [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--json[输出 JSON]'
+    return
+  fi
+  local cmd=$words[2]
+  shift words; (( CURRENT-- ))
+  case $cmd in
+    new) _doc_cmd_quote_new ;;
+    show) _doc_cmd_quote_show ;;
+    edit) _doc_cmd_quote_edit ;;
+    sync) _doc_cmd_quote_sync ;;
+    compare) _doc_cmd_quote_compare ;;
+    price) _doc_cmd_quote_price ;;
+    expand) _doc_cmd_quote_expand ;;
+  esac
+}
+_doc_cmd_contract_new() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    ':类型:((设备购销\:'\''销售设备和材料'\'' 弱电工程施工\:'\''供货、安装和调试一起承包'\'' 智慧消防项目\:'\''设备、安装和平台接入'\'' 技术服务\:'\''咨询、设计、调试等服务'\'' 设备采购\:'\''向供应商采购设备'\'' 施工分包\:'\''把部分施工分包出去'\'' 维保服务\:'\''巡检、维修和保养'\'' 软件及平台服务\:'\''软件授权和平台使用'\'' 租赁\:'\''出租设备'\'' 补充协议\:'\''变更或补充已签的合同'\'' 保密协议\:'\''商谈或合作前保密'\'' 其他合作协议\:'\''没有固定类型的合作'\''))' \
+    '(--title)--title[合同名称（默认按项目和类型）]:标题: ' \
+    '(--project)--project[项目文件夹名或关键词（省略则放导出目录）]:项目: ' \
+    '(--company)--company[所属公司（默认取项目的公司或设置）]:公司: ' \
+    '(--party)--party[对方名称、简称或编号（默认取报价的客户）]:对方: ' \
+    '(--side)--side[我方是哪一方（默认按类型）]:一方:((甲方\:'\''付款、委托或承租的一方'\'' 乙方\:'\''供货、施工、服务或出租的一方'\''))' \
+    '(--no)--no[编号方式，或直接写编号（可用 stock 的单号；默认自动）]:编号:((自动\:'\''按公司、类型和月份自动编号（默认）'\'' 无\:'\''不编号'\''))' \
+    '(--quote)--quote[从这份报价带入明细、金额和税率]:报价: ' \
+    '(--base)--base[补充哪份合同]:合同: ' \
+    '*--with[加可选条款（可重复）]:条款:((廉洁\:'\''禁止不正当利益'\'' 授权保证\:'\''双方主体和签署授权有效'\'' 知识产权\:'\''权利归属和不侵权保证'\'' 个人信息\:'\''涉及人员信息时加'\'' 履约保证\:'\''保证金或保函'\'' 价格调整\:'\''材料大幅涨跌时协商'\'' 电子签署\:'\''用电子签名签署'\'' 转让限制\:'\''不得擅自转让'\''))' \
+    '*--without[去掉条款（可重复，被引用的不能去掉）]:条款: ' \
+    '*--fill[填写条款里的空（可重复）]:空=值: ' \
+    '(--due)--due[到期日期，用于提醒]:日期: ' \
+    '(--look)--look[文档风格（默认取设置）]:风格:((商务简约\:'\''微软雅黑，浅灰表头，适合报价和清单'\'' 正式规范\:'\''黑体标题、宋体正文，适合合同和通知'\'' 技术方案\:'\''蓝色标题，适合方案书'\''))'
+}
+_doc_cmd_contract_show() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    ':合同: '
+}
+_doc_cmd_contract_edit() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    ':合同: ' \
+    '(--flip)--flip[双方角色对调]' \
+    '*--with[加可选条款（可重复）]:条款:((廉洁\:'\''禁止不正当利益'\'' 授权保证\:'\''双方主体和签署授权有效'\'' 知识产权\:'\''权利归属和不侵权保证'\'' 个人信息\:'\''涉及人员信息时加'\'' 履约保证\:'\''保证金或保函'\'' 价格调整\:'\''材料大幅涨跌时协商'\'' 电子签署\:'\''用电子签名签署'\'' 转让限制\:'\''不得擅自转让'\''))' \
+    '*--without[去掉条款（可重复，被引用的不能去掉）]:条款: ' \
+    '*--fill[填写条款里的空（可重复，值留空为清除）]:空=值: ' \
+    '(--quote)--quote[换成这份报价的最新版]:报价: ' \
+    '(--look)--look[文档风格（默认取设置）]:风格:((商务简约\:'\''微软雅黑，浅灰表头，适合报价和清单'\'' 正式规范\:'\''黑体标题、宋体正文，适合合同和通知'\'' 技术方案\:'\''蓝色标题，适合方案书'\''))'
+}
+_doc_cmd_contract_compare() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    ':原稿:_files' \
+    ':修订稿:_files' \
+    '(-o --out)-o[把修订摘要存成 Word]:文件:_files' \
+    '(-o --out)--out[把修订摘要存成 Word]:文件:_files'
+}
+_doc_cmd_contract_review() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    ':合同: '
+}
+_doc_cmd_contract_sign() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    ':合同: ' \
+    ':签署件:_files' \
+    '(--date)--date[签订日期（默认今天）]:日期: ' \
+    '(--due)--due[到期日期，用于提醒]:日期: '
+}
+_doc_cmd_contract_state() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    ':合同: ' \
+    ':状态:((草稿\:'\''正在起草'\'' 待确认\:'\''等对方回复，或历史文件等人工核对'\'' 待签署\:'\''内容已定，等双方签署'\'' 已签署\:'\''已收到双方签署件'\'' 履行中\:'\''正在履行（进度和付款由 project、stock 管）'\'' 已完成\:'\''双方义务履行完毕'\'' 已终止\:'\''提前解除或终止'\'' 已作废\:'\''没有生效，不再使用'\''))'
+}
+_doc_cmd_contract_link() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    ':合同: ' \
+    ':档案: ' \
+    '(--kind)--kind[关系（默认 相关）]:关系:((依据\:'\''本份依据对方编制（如合同依据报价）'\'' 补充\:'\''本份补充对方（如补充协议）'\'' 替代\:'\''本份替代对方'\'' 相关\:'\''其他关联'\''))'
+}
+_doc_cmd_contract_remind() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]'
+}
+_doc_cmd_contract() {
+  local -a commands=( 'new:起草合同' 'show:查看合同内容和状态' 'edit:修改条款、角色和要填的内容' 'compare:比较两份合同并列出重要差异' 'review:检查一份合同' 'sign:登记双方签署件' 'state:修改合同状态' 'link:关联报价、补充协议等' 'remind:列出到期和久未签署的合同' )
+  if (( CURRENT == 2 )); then
+    _describe -t commands 动作 commands
+    [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--json[输出 JSON]'
+    return
+  fi
+  local cmd=$words[2]
+  shift words; (( CURRENT-- ))
+  case $cmd in
+    new) _doc_cmd_contract_new ;;
+    show) _doc_cmd_contract_show ;;
+    edit) _doc_cmd_contract_edit ;;
+    compare) _doc_cmd_contract_compare ;;
+    review) _doc_cmd_contract_review ;;
+    sign) _doc_cmd_contract_sign ;;
+    state) _doc_cmd_contract_state ;;
+    link) _doc_cmd_contract_link ;;
+    remind) _doc_cmd_contract_remind ;;
+  esac
+}
+_doc_cmd_bundle_show() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(--name)--name[用自己存的组合]:组合: ' \
+    '(--type)--type[项目类型]:类型:((智慧消防\:'\''火灾报警、物联网消防和远程监控'\'' 弱电智能化\:'\''网络、安防、广播等'\''))' \
+    '(--system)--system[包含的系统（逗号分隔）]:系统:_doc_system' \
+    '*--stage[仅这个阶段（可重复，默认全部）]:阶段:((前期\:'\''调研、方案和报价'\'' 合同\:'\''合同和清单'\'' 施工\:'\''开工、施工和变更'\'' 验收\:'\''验收、培训和移交'\''))' \
+    '*--add[加一项（可重复，要求默认 必备）]:阶段\:文件\:要求:_doc_need' \
+    '*--remove[去掉一项（可重复）]:文件:_files'
+}
+_doc_cmd_bundle_check() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    ':项目: ' \
+    '(--company)--company[重名时指定公司]:公司: ' \
+    '(--name)--name[用自己存的组合]:组合: ' \
+    '(--type)--type[项目类型]:类型:((智慧消防\:'\''火灾报警、物联网消防和远程监控'\'' 弱电智能化\:'\''网络、安防、广播等'\''))' \
+    '(--system)--system[包含的系统（逗号分隔）]:系统:_doc_system' \
+    '*--stage[仅这个阶段（可重复，默认全部）]:阶段:((前期\:'\''调研、方案和报价'\'' 合同\:'\''合同和清单'\'' 施工\:'\''开工、施工和变更'\'' 验收\:'\''验收、培训和移交'\''))' \
+    '*--add[加一项（可重复，要求默认 必备）]:阶段\:文件\:要求:_doc_need' \
+    '*--remove[去掉一项（可重复）]:文件:_files'
+}
+_doc_cmd_bundle_make() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    ':项目: ' \
+    '(--company)--company[重名时指定公司]:公司: ' \
+    '(--name)--name[用自己存的组合]:组合: ' \
+    '(--type)--type[项目类型]:类型:((智慧消防\:'\''火灾报警、物联网消防和远程监控'\'' 弱电智能化\:'\''网络、安防、广播等'\''))' \
+    '(--system)--system[包含的系统（逗号分隔）]:系统:_doc_system' \
+    '*--stage[仅这个阶段（可重复，默认全部）]:阶段:((前期\:'\''调研、方案和报价'\'' 合同\:'\''合同和清单'\'' 施工\:'\''开工、施工和变更'\'' 验收\:'\''验收、培训和移交'\''))' \
+    '*--add[加一项（可重复，要求默认 必备）]:阶段\:文件\:要求:_doc_need' \
+    '*--remove[去掉一项（可重复）]:文件:_files' \
+    '(--optional)--optional[按需的也生成]'
+}
+_doc_cmd_bundle_save() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    ':名称: ' \
+    '(--name)--name[用自己存的组合]:组合: ' \
+    '(--type)--type[项目类型]:类型:((智慧消防\:'\''火灾报警、物联网消防和远程监控'\'' 弱电智能化\:'\''网络、安防、广播等'\''))' \
+    '(--system)--system[包含的系统（逗号分隔）]:系统:_doc_system' \
+    '*--stage[仅这个阶段（可重复，默认全部）]:阶段:((前期\:'\''调研、方案和报价'\'' 合同\:'\''合同和清单'\'' 施工\:'\''开工、施工和变更'\'' 验收\:'\''验收、培训和移交'\''))' \
+    '*--add[加一项（可重复，要求默认 必备）]:阶段\:文件\:要求:_doc_need' \
+    '*--remove[去掉一项（可重复）]:文件:_files'
+}
+_doc_cmd_bundle() {
+  local -a commands=( 'show:查看组合里有哪些文件' 'check:列出项目缺哪些文件' 'make:补齐缺的草稿，更新没改过的草稿' 'save:把调整后的组合存成自己的' )
+  if (( CURRENT == 2 )); then
+    _describe -t commands 动作 commands
+    [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--json[输出 JSON]'
+    return
+  fi
+  local cmd=$words[2]
+  shift words; (( CURRENT-- ))
+  case $cmd in
+    show) _doc_cmd_bundle_show ;;
+    check) _doc_cmd_bundle_check ;;
+    make) _doc_cmd_bundle_make ;;
+    save) _doc_cmd_bundle_save ;;
+  esac
+}
+_doc_cmd_check() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    ':文件:_files' \
+    '(--profile)--profile[Word 检查规则（默认按文件名判断）]:规则:((general\:'\''通用文档'\'' contract\:'\''合同（条款、金额、当事人、签署页）'\'' notice\:'\''通知和公文（版式）'\'' report\:'\''方案书和手册（标题、目录、图）'\''))' \
+    '(--outgoing)--outgoing[按外发检查隐藏内容、元数据和内部信息]' \
+    '(--fix)--fix[修复排版并另存副本（不改文字、数字和公式）]' \
+    '(-o --out)-o[修复后的文件（默认在原名后加 _修复）]:文件:_files' \
+    '(-o --out)--out[修复后的文件（默认在原名后加 _修复）]:文件:_files'
+}
+_doc_cmd_convert() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    '*:文件:_files' \
+    '(--pdf)--pdf[处理 PDF 或图片（默认用 Office 转换格式）]:处理:((合并\:'\''按顺序合并成一份（可混入图片）'\'' 拆分\:'\''每页或按 --pages 分段各存一份'\'' 提取\:'\''取出 --pages 指定的页'\'' 识别\:'\''识别扫描件文字，存成 txt'\'' 水印\:'\''每页加 --text 的文字'\'' 压缩\:'\''压缩图片和内容'\'' 图片转\ PDF\:'\''图片按 A4 排成一份 PDF'\'' 取图\:'\''取出 PDF 里嵌入的图片'\''))' \
+    '(-o --out)-o[输出文件（拆分和取图时是文件夹）]:输出:_files' \
+    '(-o --out)--out[输出文件（拆分和取图时是文件夹）]:输出:_files' \
+    '(--pages)--pages[指定页码（如 1-3,5）]:页码: ' \
+    '(--text)--text[水印文字]:文字: ' \
+    '(--quality)--quality[压缩后的图片质量（1 到 95，默认 70）]:质量: ' \
+    '(--password)--password[PDF 密码在钥匙串里的名称]:凭据: '
+}
+_doc_cmd_finalize() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    ':档案或文件:_files' \
+    '(--kind)--kind[按哪种定稿（默认按档案或文件名）]:种类:((报价\:'\''Excel 和 PDF'\'' 合同\:'\''Word 和 PDF'\'' 协议\:'\''Word 和 PDF'\'' 方案\:'\''PDF'\'' 采购\:'\''PDF'\'' 通知\:'\''PDF'\'' 清单\:'\''Excel'\'' 验收\:'\''Word 和 PDF'\'' 底价\:'\''Excel，只放内部资料'\'' 其他\:'\''PDF'\''))' \
+    '(--sample)--sample[填进客户指定的 Excel 样表（保留格式和公式，保不住就不做）]:样表:_files' \
+    '(--no-pdf)--no-pdf[不生成 PDF（没有 Office 时用）]' \
+    '(-o --out)-o[输出文件夹（默认和草稿放在一起）]:文件夹:_files' \
+    '(-o --out)--out[输出文件夹（默认和草稿放在一起）]:文件夹:_files'
+}
+_doc_cmd_adopt() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    '*:文件:_files' \
+    '(--project)--project[登记项目里的全部文件]:项目: ' \
+    '(--register)--register[其他种类也登记（默认仅合同、协议、报价和底价）]' \
+    '(--relocate)--relocate[按指纹找回移动或改名的文件]'
+}
+_doc_cmd_config_show() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]'
+}
+_doc_cmd_config_set() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    '*:设置=值:_doc_settings' \
+    '(--company)--company[仅对该公司生效]:公司: ' \
+    '(--project)--project[仅对该项目生效]:项目: '
+}
+_doc_cmd_config_base() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    '::做什么:((show\:'\''查看资料和问题'\'' init\:'\''新建四本空表和品牌素材目录'\'' add\:'\''新增公司、客户、供应商或联系人'\'' number\:'\''给没有编号的行补编号'\''))' \
+    '::种类:((公司\:'\''我方公司'\'' 客户\:'\''采购我方产品或服务的单位'\'' 供应商\:'\''向我方供货或分包的单位'\'' 联系人\:'\''单位里的人'\''))' \
+    '*:字段=值:_doc_base'
+}
+_doc_cmd_config_secret() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    ':做什么:((set\:'\''存入或更换（系统会询问内容）'\'' check\:'\''查看是否存在（不显示内容）'\'' remove\:'\''删除'\''))' \
+    ':名称: '
+}
+_doc_cmd_config_backup() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    '::文件:_files'
+}
+_doc_cmd_config_restore() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    ':文件:_files'
+}
+_doc_cmd_config() {
+  local -a commands=( 'show:查看全部设置和位置' 'set:修改设置' 'base:管理共享基础资料' 'secret:管理钥匙串里的凭据' 'backup:备份档案库' 'restore:从备份恢复档案库' )
+  if (( CURRENT == 2 )); then
+    _describe -t commands 动作 commands
+    [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--json[输出 JSON]'
+    return
+  fi
+  local cmd=$words[2]
+  shift words; (( CURRENT-- ))
+  case $cmd in
+    show) _doc_cmd_config_show ;;
+    set) _doc_cmd_config_set ;;
+    base) _doc_cmd_config_base ;;
+    secret) _doc_cmd_config_secret ;;
+    backup) _doc_cmd_config_backup ;;
+    restore) _doc_cmd_config_restore ;;
+  esac
+}
+_doc_cmd_history() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '::关键词: ' \
+    '(--limit)--limit[指定最多显示的条数（默认 20）]:条数: ' \
+    '(--steps)--steps[列出每一步改动]'
+}
+_doc_cmd_undo() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    '::编号: '
+}
+_doc_cmd_use() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '(-y --yes)-y[跳过确认，直接执行]' \
+    '(-y --yes)--yes[跳过确认，直接执行]' \
+    '(-n --dry-run)-n[仅预览改动，不执行]' \
+    '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+    ':模板:_doc_templates' \
+    ':项目: ' \
+    '(--as)--as[指定文件名中的限定词（默认按模板规则）]:限定词: ' \
+    '(--from)--from[手选模板来源，或版本说明里的关键词]:来源:((客户\:'\''只给这个客户用，最优先'\'' 项目\:'\''只给这个项目用'\'' 公司\:'\''这家公司都用'\'' 通用\:'\''自带的通用模板'\''))'
+}
+_doc_cmd_fill() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    ':模板:_doc_templates' \
+    '::输出:_files' \
+    '(--values)--values[要填的数据]:值.json:_files'
+}
+_doc_cmd_restyle() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    ':文件:_files' \
+    '::输出:_files'
+}
+_doc_cmd_form() {
+  _arguments -s '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    ':清单:_files' \
+    '::输出:_files' \
+    '(--acceptance)--acceptance[将普通清单做成哪种验收单]:种类:((设备\:'\''设备安装验收单'\'' 软件\:'\''软件验收单'\'' equipment\:'\''同 设备'\'' software\:'\''同 软件'\''))' \
+    '(--template)--template[照现成的 Word 验收单填写]:样板:_files' \
+    '(--columns)--columns[仅取这些列（如 序号,名称,规格,数量）]:列: ' \
+    '(--title)--title[指定验收单标题]:标题: ' \
+    '(--parties)--parties[指定签字单位（逗号分隔）]:单位: ' \
+    '(--sheet)--sheet[指定工作表]:工作表: '
+}
+_doc() {
+  local -a commands=( 'list:列出模板或档案' 'show:查看模板规则或档案详情' 'new:让模型按模板做一份文档' 'ask:让模型按要求处理手头的文件' 'edit:修改档案的标题、状态、到期等' 'template:管理通用和私有模板' 'quote:制作、议价和合并报价' 'contract:起草、比较和登记合同' 'bundle:按项目类型和阶段准备资料' 'check:分级检查 Word、Excel 和 PDF' 'convert:转换格式，处理 PDF 和图片' 'finalize:检查并生成定稿（不发送）' 'adopt:登记历史文件，找回移动过的文件' 'config:查看设置，管理基础资料、凭据和备份' 'history:查看操作历史' 'undo:撤销操作（先检查后续改动）' 'use:将空白模板复制到项目' 'fill:按数据填好一份模板' 'restyle:统一 Word 文档的样式' 'form:将 Excel 清单转为 Word 验收单' )
+  if (( CURRENT == 2 )); then
+    _describe -t commands 命令 commands
+    [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--json[输出 JSON]'
+    return
+  fi
+  local cmd=$words[2]
+  shift words; (( CURRENT-- ))
+  case $cmd in
+    list) _doc_cmd_list ;;
+    show) _doc_cmd_show ;;
+    new) _doc_cmd_new ;;
+    ask) _doc_cmd_ask ;;
+    edit) _doc_cmd_edit ;;
+    template) _doc_cmd_template ;;
+    quote) _doc_cmd_quote ;;
+    contract) _doc_cmd_contract ;;
+    bundle) _doc_cmd_bundle ;;
+    check) _doc_cmd_check ;;
+    convert) _doc_cmd_convert ;;
+    finalize) _doc_cmd_finalize ;;
+    adopt) _doc_cmd_adopt ;;
+    config) _doc_cmd_config ;;
+    history) _doc_cmd_history ;;
+    undo) _doc_cmd_undo ;;
+    use) _doc_cmd_use ;;
+    fill) _doc_cmd_fill ;;
+    restyle) _doc_cmd_restyle ;;
+    form) _doc_cmd_form ;;
+  esac
+}
+
+if [[ ${funcstack[1]-} == _doc ]]; then
+  _doc "$@"
+else
+  compdef _doc doc
+fi

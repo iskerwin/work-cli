@@ -1046,7 +1046,8 @@ class Parser(argparse.ArgumentParser):
             flag = x.option_strings[0] if x.option_strings else f"<{x.metavar or x.dest}>"
             groups = {"": x.words} if hasattr(x, "words") else getattr(x, "notes", {})
             for what, words in groups.items():
-                rows = "\n".join(f"  {pad(k, 16)}{v}" for k, v in words.items())
+                size = max(16, *(width(k) + 2 for k in words))
+                rows = "\n".join(f"  {pad(k, size)}{v}" for k, v in words.items())
                 text += f"\n{flag}{f' 的{what}' if what else ''} 可选\n{rows}\n"
         return text
 
