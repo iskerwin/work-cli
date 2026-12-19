@@ -1,0 +1,34 @@
+[project]
+name = "doc"
+version = "1.0.0"
+description = "工作文档：模板、报价、合同、检查、定稿和档案"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "cryptography>=43",
+    "defusedxml>=0.7",
+    "lxml>=5",
+    "openpyxl>=3.1.5",
+    "pillow>=11",
+    "pypdf>=6",
+    "python-docx>=1.1",
+    "reportlab>=4",
+    "xlrd>=2.0.2",
+]
+
+[project.scripts]
+doc = "doc.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["doc"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["office: 真的打开 Word、Excel 或编译 Swift（设 DOC_OFFICE_TESTS=1 才跑）"]
