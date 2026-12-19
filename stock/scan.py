@@ -16,7 +16,7 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree
 
-from . import base, buying, excel, ledger, master, money, pricing
+from . import base, buying, excel, master, money, pricing
 from .base import StockError
 from .db import Db, sha256, state_dir
 

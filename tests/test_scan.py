@@ -1,5 +1,4 @@
 """识别：本机抽取 → 待确认 → 入账；外部模型要单独确认，测试只接假命令。"""
-import json
 import sys
 import tempfile
 import zipfile
