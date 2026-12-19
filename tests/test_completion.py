@@ -70,9 +70,10 @@ def tab(line: str, home: Path) -> str:
 def test_one_tab_explains_every_word(tmp_path):
     todo = [("vault ", cli.COMMANDS), ("vault --json ", cli.COMMANDS), ("vault -", options(cli.parser()))]
     todo += [(f"vault {name} -", options(p)) for name, p in commands().items()]
+    # 在进程池启动管理线程前创建主进程的伪终端。
+    places = tab("vault get ", tmp_path / "p")
     with ProcessPoolExecutor(6) as pool:
         seen = list(pool.map(tab, [c[0] for c in todo], [tmp_path / str(n) for n in range(len(todo))]))
-        places = tab("vault get ", tmp_path / "p")
     missing = [(line, k) for (line, words), text in zip(todo, seen) for k, v in words.items() if not re.search(rf"{re.escape(k)}\b.* -- {re.escape(v[:20])}", text)]
     assert missing == []
     assert "--" not in places.partition("vault get")[2]  # 映像里的位置不列候选
