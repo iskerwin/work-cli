@@ -27,27 +27,31 @@ _tidy_root() {
 }
 
 _tidy() {
-  local -a commands=(
-    'sort:整理散落或放错位置的文件'
-    'rename:按命名规则重命名文件'
-    'archive:将指定文件归档到指定目录'
-    'ask:处理待定问题（归位、指定目录或保留）'
-    'find:按名称查找文件（默认在 Work 中）'
-    'dupes:按内容查找重复文件（只看不动）'
-    'keep:固定文件的名字或位置'
-    'rules:查看或删除学到的归位规则'
-    'history:查看操作记录'
-    'undo:撤销一次操作'
-  )
-  local curcontext=$curcontext state line
+  local curcontext=$curcontext state line ret=1
   typeset -A opt_args
   _arguments -C '(-h --help)-h[显示用法]' \
     '(-h --help)--help[显示用法]' \
     '(--json)--json[输出 JSON]' \
     '1: :->command' \
-    '*:: :->rest'
-  [[ $state == command ]] && _describe -t commands 命令 commands
-  [[ $state == rest ]] || return
+    '*:: :->rest' && ret=0
+  if [[ $state == command ]]; then
+    local curcontext="${curcontext%:*}:local-ordered"
+    local -a found labels
+    found=( sort rename archive ask )
+    labels=( 'sort     -- 整理散落或放错位置的文件' 'rename   -- 按命名规则重命名文件' 'archive  -- 将指定文件归档到指定目录' 'ask      -- 处理待定问题（归位、指定目录或保留）' )
+    compadd -V '整理归档' -X '整理归档' -l -d labels -a found && ret=0
+    found=( find dupes )
+    labels=( 'find     -- 按名称查找文件（默认在 Work 中）' 'dupes    -- 按内容查找重复文件（只看不动）' )
+    compadd -V '查找与查重' -X '查找与查重' -l -d labels -a found && ret=0
+    found=( keep rules )
+    labels=( 'keep     -- 固定文件的名字或位置' 'rules    -- 查看或删除学到的归位规则' )
+    compadd -V '规则设置' -X '规则设置' -l -d labels -a found && ret=0
+    found=( history undo )
+    labels=( 'history  -- 查看操作记录' 'undo     -- 撤销一次操作' )
+    compadd -V '操作记录' -X '操作记录' -l -d labels -a found && ret=0
+    return ret
+  fi
+  [[ $state == rest ]] || return ret
   case $line[1] in
     sort) _arguments -s '(-h --help)-h[显示用法]' \
       '(-h --help)--help[显示用法]' \

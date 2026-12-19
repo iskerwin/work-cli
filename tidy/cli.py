@@ -26,7 +26,7 @@ COMMANDS = {
     "history": "查看操作记录",
     "undo": "撤销一次操作",
 }
-GROUPS = [("整理", ["sort", "rename", "archive", "ask"]), ("查找", ["find", "dupes"]), ("设置", ["keep", "rules"]), ("记录", ["history", "undo"])]
+GROUPS = [("整理归档", ["sort", "rename", "archive", "ask"]), ("查找与查重", ["find", "dupes"]), ("规则设置", ["keep", "rules"]), ("操作记录", ["history", "undo"])]
 # -h 和 --describe-commands 共用
 EXAMPLES = {
     "": ["tidy", "tidy sort -n", "tidy find 验收单"],

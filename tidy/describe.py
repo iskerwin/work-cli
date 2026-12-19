@@ -73,6 +73,17 @@ def _node(path: str, parent: str, desc: str, p: argparse.ArgumentParser, usage: 
     return {"path": path, "parent": parent, "usage": usage, "desc": desc, "help": p.format_help(), "options": options, "examples": EXAMPLES[name], "effect": effect, "undo": undo}
 
 
+def grouped(groups, about: dict[str, str], quote, pad: str = "    ") -> list[str]:
+    """按组列出命令的 zsh 语句，结果放在 ret。自己排版：_describe 每组各自对齐，组间会错开；
+    local-ordered 是 dotfiles 里 fzf-tab 不重排的上下文。有候选要返回 0，否则 zsh 换匹配规则重跑，顺序会乱。"""
+    wide = max(map(len, about))
+    out = ['local curcontext="${curcontext%:*}:local-ordered"', "local -a found labels"]
+    for title, names in groups:
+        out += [f"found=( {' '.join(names)} )", f"labels=( {' '.join(quote(f'{n:<{wide}}  -- {about[n]}') for n in names)} )",
+                f"compadd -V {quote(title)} -X {quote(title)} -l -d labels -a found && ret=0"]
+    return [pad + x for x in out]
+
+
 def completion(top: argparse.ArgumentParser) -> str:
     """固定词逐个带说明；待定和操作的编号不查，免得按 Tab 时读记录。"""
     sub = subs(top)
@@ -108,16 +119,18 @@ def completion(top: argparse.ArgumentParser) -> str:
     def pairs(words: dict[str, str]) -> list[str]:
         return [f"    {q(f'{k}:{v}')}" for k, v in words.items()]
 
+    from . import cli
+
     shown = [c.dest for c in sub._choices_actions]
     scope = next(x.words for x in sub.choices["sort"]._actions if x.metavar == "范围")
     root = next(x.words for x in sub.choices["rename"]._actions if x.metavar == "区域=路径")
     out = ["#compdef tidy", "# 由 tidy --print-completion 生成，不要手改；改了命令后重新生成（tests 会核对）", "",
            "_tidy_scope() {", "  local -a scopes=(", *pairs(scope), "  )", "  _describe -t scopes 范围 scopes", "  _files -/", "}", "",
            "_tidy_root() {", "  if compset -P '*='; then", "    _files -/", "    return", "  fi", "  local -a roots=(", *pairs(root), "  )", "  _describe -t roots 区域 roots -S =", "}", "",
-           "_tidy() {", "  local -a commands=(", *(f"    {q(f'{c.dest}:{c.help}')}" for c in sub._choices_actions), "  )",
-           "  local curcontext=$curcontext state line", "  typeset -A opt_args",
-           "  _arguments -C " + " \\\n    ".join([*specs(top), "'1: :->command'", "'*:: :->rest'"]),
-           "  [[ $state == command ]] && _describe -t commands 命令 commands", "  [[ $state == rest ]] || return", "  case $line[1] in"]
+           "_tidy() {", "  local curcontext=$curcontext state line ret=1", "  typeset -A opt_args",
+           "  _arguments -C " + " \\\n    ".join([*specs(top), "'1: :->command'", "'*:: :->rest'"]) + " && ret=0",
+           "  if [[ $state == command ]]; then", *grouped(cli.GROUPS, {c.dest: c.help for c in sub._choices_actions}, q), "    return ret", "  fi",
+           "  [[ $state == rest ]] || return ret", "  case $line[1] in"]
     out += [f"    {name}) _arguments -s " + " \\\n      ".join(specs(sub.choices[name])) + " ;;" for name in shown]
     return "\n".join([*out, "  esac", "}", "", "if [[ ${funcstack[1]-} == _tidy ]]; then", '  _tidy "$@"', "else", "  compdef _tidy tidy", "fi"])
 

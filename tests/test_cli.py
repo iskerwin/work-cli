@@ -229,7 +229,9 @@ def tab(line: str, home: Path) -> str:
 
     try:
         os.write(fd, f"stty cols 200 rows 80; fpath=({ROOT}/completions $fpath); autoload -Uz compinit; compinit -u -d {home}/dump; "
-                     "setopt no_list_beep auto_list no_list_ambiguous; LISTMAX=999; PS1='%% '; print RE''ADY\n".encode())
+                     "setopt no_list_beep auto_list no_list_ambiguous; LISTMAX=999; PS1='%% '; "
+                     # 和日常的 shell 一样有几轮匹配规则：有候选却返回失败时，zsh 会逐轮重跑并打乱顺序
+                     "zstyle ':completion:*' matcher-list '' 'm:{a-zA-Z}={A-Za-z}' 'r:|=*' 'l:|=* r:|=*'; print RE''ADY\n".encode())
         assert "READY" in read("READY", 30)
         os.write(fd, line.encode() + b"\t")
         return read("", 10)
@@ -253,6 +255,16 @@ def test_one_tab_explains_every_word(base):
         seen = list(pool.map(tab, [c[0] for c in todo], [base / f"z{n}" for n in range(len(todo))]))
     missing = [(line, k) for (line, w), text in zip(todo, seen) for k, v in w.items() if not re.search(rf"{re.escape(k)}\b.* -- {re.escape(v[:20])}", text)]
     assert missing == []
+
+
+@pytest.mark.skipif(not shutil.which("zsh"), reason="没有 zsh")
+def test_tab_lists_commands_under_their_group(base):
+    """组名和顺序同 -h，各组的说明对齐在同一列。"""
+    seen = tab("tidy ", base / "g")
+    lines = [x.rstrip() for x in seen.splitlines()]
+    rows = [m.group(1) for x in lines if (m := re.match(r"([a-z]+) +-- ", x)) or (m := re.fullmatch(f"({'|'.join(t for t, _ in cli.GROUPS)})", x))]
+    assert rows == [x for title, names in cli.GROUPS for x in (title, *names)], seen
+    assert len({x.index(" -- ") for x in lines if re.match(r"[a-z]+ +-- ", x)}) == 1, seen
 
 
 # ── 选择界面 ──────────────────────────────────────
