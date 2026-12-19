@@ -12,7 +12,7 @@ from .engine import build_contract_template as build
 from .engine import fill_docx
 
 NOTICE = "条款是起草用的底稿，未经法律审核；签订前请核对，重要合同请律师看"
-ACTION = {"new": "起草合同", "show": "查看合同内容和状态", "edit": "修改条款、角色和要填的内容", "compare": "比较两份合同并列出重要差异", "review": "检查一份合同",
+ACTION = {"new": "起草合同", "show": "查看合同内容和状态", "edit": "修改条款、角色和要填的内容", "compare": "比较两份合同并列出重要差异", "review": "核对一份合同有没有填全、写法对不对",
           "sign": "登记双方签署件", "state": "修改合同状态", "link": "关联报价、补充协议等", "remind": "列出到期和久未签署的合同"}
 RISKY = re.compile(r"[¥￥\d]|[零壹贰叁肆伍陆柒捌玖拾佰仟万亿]{2,}|甲方|乙方|税|违约|解除|赔偿|免除|不承担|质保|验收|付款|管辖|保密|期限")
 

@@ -444,7 +444,7 @@ _doc_cmd_contract_remind() {
     '(--json)--json[输出 JSON]'
 }
 _doc_cmd_contract() {
-  local -a commands=( 'new:起草合同' 'show:查看合同内容和状态' 'edit:修改条款、角色和要填的内容' 'compare:比较两份合同并列出重要差异' 'review:检查一份合同' 'sign:登记双方签署件' 'state:修改合同状态' 'link:关联报价、补充协议等' 'remind:列出到期和久未签署的合同' )
+  local -a commands=( 'new:起草合同' 'show:查看合同内容和状态' 'edit:修改条款、角色和要填的内容' 'compare:比较两份合同并列出重要差异' 'review:核对一份合同有没有填全、写法对不对' 'sign:登记双方签署件' 'state:修改合同状态' 'link:关联报价、补充协议等' 'remind:列出到期和久未签署的合同' )
   if (( CURRENT == 2 )); then
     _describe -t commands 动作 commands
     [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--json[输出 JSON]'
@@ -736,7 +736,7 @@ _doc_cmd_form() {
     '(--sheet)--sheet[指定工作表]:工作表: '
 }
 _doc() {
-  local -a commands=( 'list:列出模板或档案' 'show:查看模板规则或档案详情' 'new:让模型按模板做一份文档' 'ask:让模型按要求处理手头的文件' 'edit:修改档案的标题、状态、到期等' 'template:管理通用和私有模板' 'quote:制作、议价和合并报价' 'contract:起草、比较和登记合同' 'bundle:按项目类型和阶段准备资料' 'check:分级检查 Word、Excel 和 PDF' 'convert:转换格式，处理 PDF 和图片' 'finalize:检查并生成定稿（不发送）' 'adopt:登记历史文件，找回移动过的文件' 'config:查看设置，管理基础资料、凭据和备份' 'history:查看操作历史' 'undo:撤销操作（先检查后续改动）' 'use:将空白模板复制到项目' 'fill:按数据填好一份模板' 'restyle:统一 Word 文档的样式' 'form:将 Excel 清单转为 Word 验收单' )
+  local -a commands=( 'list:列出模板或档案' 'show:查看模板规则或档案详情' 'new:让模型按模板做一份文档' 'ask:让模型处理手头的文件（如检查合同、整理表格）' 'edit:修改档案的标题、状态、到期等' 'template:管理通用和私有模板' 'quote:制作、议价和合并报价' 'contract:起草、比较和登记合同' 'bundle:按项目类型和阶段准备资料' 'check:分级检查 Word、Excel 和 PDF' 'convert:转换格式，处理 PDF 和图片' 'finalize:生成定稿文件（有严重问题不生成，不发送）' 'adopt:登记历史文件，找回移动过的文件' 'config:查看设置，管理基础资料、凭据和备份' 'history:查看操作历史' 'undo:撤销操作（后面又改过的不撤）' 'use:将空白模板复制到项目' 'fill:按数据填好一份模板' 'restyle:统一 Word 文档的样式' 'form:将 Excel 清单转为 Word 验收单' )
   if (( CURRENT == 2 )); then
     _describe -t commands 命令 commands
     [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--json[输出 JSON]'

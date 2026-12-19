@@ -285,3 +285,12 @@ def test_stock_json(tmp_path):
     importer.into(q, importer.read(f), {})
     got = quote.compute(q)
     assert got["总价"] == D("1668.50") and q["安装"] == "按台=2/米" and any("进项税率未知" in t for _, t in got["提醒"])
+
+
+def test_cost_total_adds_rounded_lines():
+    """成本也是逐条到分再相加：先加后取整会和底价单的合计差一分。"""
+    q = quote.empty()
+    for name, n, price in (("摄像机", "10", "500"), ("网线", "380", "2"), ("扎带", "100", "0.30")):
+        quote.add(q, name, 数量=n, 进价=price, 进项税率="13%", 税率="13%", 单位="件")
+    got = quote.compute(q)
+    assert [str(r["成本"]) for r in got["行"]] == ["4424.78", "672.57", "26.55"] and str(got["成本"]) == "5123.90"

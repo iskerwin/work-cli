@@ -37,6 +37,8 @@ def test_final_quote_matches_excel(folder, run, js):  # noqa: F811
     run("finalize", got["编号"], "--kind", "底价", "-y")
     inner = next((folder / "内部资料").glob("*定稿*.xlsx"))
     assert any(isinstance(v, (int, float)) and Decimal(str(round(v, 6))) == total for v in cells(inner))
+    cost = Decimal(js("quote", "show", got["编号"])["成本"])
+    assert any(isinstance(v, (int, float)) and Decimal(str(round(v, 6))) == cost for v in cells(inner)), cost
     assert not [f for f in folder.glob("*底价*")]
 
 

@@ -11,7 +11,7 @@ import re
 from decimal import Decimal
 
 from . import DocError, money
-from .money import cents, fine, num, rate, yuan
+from .money import cents, fine, num, rate, split, yuan
 
 MODE = {"含税": "单价和金额都含税（默认）", "未税": "单价和金额不含税，税金另列", "并列": "含税、未税金额和税额并列"}
 ROUNDING = {"分": "单价不取整，行金额四舍五入到分（默认）", "元": "单价先取整到元"}
@@ -405,11 +405,11 @@ def _totals(q: dict, lines: list[dict], live: list[dict], notes: list) -> dict:
             continue
         if r is None and v:
             notes.append(("提醒", f"{c['编号']} {c['名称']} 的进项税率未知，按不能抵扣算"))
-        ex = v / (1 + (r or 0))
+        ex = cents(v / (1 + (r or 0)))  # 逐条到分再相加，和底价单的「成本合计」列一致
         costs_ex += ex
-        total = sum((num(x["份额"]) for x in c["归入"]), Decimal(0))
-        for x in c["归入"]:
-            shares[x["报价"]] = shares.get(x["报价"], Decimal(0)) + ex * num(x["份额"]) / total
+        if c["归入"]:
+            for x, part in zip(c["归入"], split(ex, [num(x["份额"]) for x in c["归入"]])):
+                shares[x["报价"]] = shares.get(x["报价"], Decimal(0)) + part
     missing = []
     for x in lines:
         s, amount = x["src"], _line_total(q, x)

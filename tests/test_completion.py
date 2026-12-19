@@ -54,30 +54,38 @@ def test_describe(run):
     assert effect["doc list"] == effect["doc quote show"] == "read" and effect["doc quote new"] == effect["doc finalize"] == effect["doc contract sign"] == "write"
 
 
+# 进入编辑行和补全画完各由 zle 打印一个标记：读到标记才算完，不靠等多久没输出来猜，机器再忙也不会提前截断。
+# 命令行回显里的标记是拆开写的，不会被当成真的；BAUDRATE=0 让 zle 有未读按键时也照样先画完补全列表
+SETUP = """stty cols 200 rows 70; fpath=({folder} $fpath); autoload -Uz compinit; compinit -u -d {home}/dump
+setopt no_list_beep auto_list no_list_ambiguous; LISTMAX=999; BAUDRATE=0; PS1='%% '
+ended() {{ zle -R; print -n '<TAB-''DONE>' }}; zle -N ended; bindkey '^X^E' ended
+started() {{ print -n '<ZLE-''READY>' }}; zle -N zle-line-init started
+"""
+LIMIT = 60  # 只防死等
+
+
 def tab(line: str, home: Path) -> str:
     """全新的 zsh 里输入 line 再按一次 Tab，返回屏幕上的文字。"""
+    (home / "setup.zsh").write_text(SETUP.format(folder=FOLDER, home=home), encoding="utf-8")
     pid, fd = pty.fork()
     if pid == 0:
         os.chdir(home)
         os.execvpe("zsh", ["zsh", "-f"], {"PATH": os.environ["PATH"], "HOME": str(home), "TERM": "xterm", "LANG": "en_US.UTF-8", "COLUMNS": "200"})
 
-    def read(until: str, limit: float) -> str:
-        out, end, quiet = b"", time.time() + limit, 0.0
-        while time.time() < end:
-            if select.select([fd], [], [], 0.1)[0]:
-                out, quiet = out + os.read(fd, 65536), 0.0
-            else:
-                quiet += 0.1
-                if quiet > 0.6 and until.encode() in out:
-                    break
+    def read(until: str) -> str:
+        out, end = b"", time.monotonic() + LIMIT
+        while until.encode() not in out:
+            left = end - time.monotonic()
+            if left <= 0 or not select.select([fd], [], [], left)[0]:
+                raise AssertionError(f"{LIMIT} 秒没有等到 {until}：{out.decode(errors='replace')}")
+            out += os.read(fd, 65536)
         return re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "", out.decode(errors="replace"))
 
     try:
-        os.write(fd, f"stty cols 200 rows 70; fpath=({FOLDER} $fpath); autoload -Uz compinit; compinit -u -d {home}/dump; "
-                     "setopt no_list_beep auto_list no_list_ambiguous; LISTMAX=999; PS1='%% '; print RE''ADY\n".encode())
-        assert "READY" in read("READY", 15)
-        os.write(fd, line.encode() + b"\t")
-        return read("", 6)
+        os.write(fd, b"source ./setup.zsh\n")
+        read("<ZLE-READY>")
+        os.write(fd, line.encode() + b"\t\x18\x05")
+        return read("<TAB-DONE>")
     finally:
         os.kill(pid, 9)
         os.waitpid(pid, 0)

@@ -18,9 +18,9 @@ from .journal import Plan
 NOT_RUN = 3
 COMMANDS = {
     "list": "列出模板或档案", "show": "查看模板规则或档案详情", "new": "让模型按模板做一份文档", "edit": "修改档案的标题、状态、到期等",
-    "ask": "让模型按要求处理手头的文件", "template": "管理通用和私有模板", "quote": "制作、议价和合并报价", "contract": "起草、比较和登记合同", "bundle": "按项目类型和阶段准备资料",
-    "check": "分级检查 Word、Excel 和 PDF", "convert": "转换格式，处理 PDF 和图片", "finalize": "检查并生成定稿（不发送）", "adopt": "登记历史文件，找回移动过的文件",
-    "config": "查看设置，管理基础资料、凭据和备份", "history": "查看操作历史", "undo": "撤销操作（先检查后续改动）",
+    "ask": "让模型处理手头的文件（如检查合同、整理表格）", "template": "管理通用和私有模板", "quote": "制作、议价和合并报价", "contract": "起草、比较和登记合同", "bundle": "按项目类型和阶段准备资料",
+    "check": "分级检查 Word、Excel 和 PDF", "convert": "转换格式，处理 PDF 和图片", "finalize": "生成定稿文件（有严重问题不生成，不发送）", "adopt": "登记历史文件，找回移动过的文件",
+    "config": "查看设置，管理基础资料、凭据和备份", "history": "查看操作历史", "undo": "撤销操作（后面又改过的不撤）",
     "use": "将空白模板复制到项目", "fill": "按数据填好一份模板", "restyle": "统一 Word 文档的样式", "form": "将 Excel 清单转为 Word 验收单",
 }
 TEMPLATE = {"list": "列出通用和私有模板", "show": "查看模板的版本和变量", "add": "从代表文件存一份私有模板", "compare": "比较两个版本", "preview": "另存一份用来预览", "rollback": "改用旧版本"}
@@ -553,8 +553,7 @@ def contract_new(a, cfg: Config) -> int:
     company = company or (source or {}).get("company", "")
     q = quotes.model(source) if source else None
     other = a.party or (q or {}).get("客户") or ""
-    look = lambda text, role="": books.find(cfg, text, role) if text and cfg.root else None
-    ours, theirs = look(company, "公司"), look(other)
+    ours, theirs = (books.find(cfg, text, role) if text and cfg.root else None for text, role in ((company, "公司"), (other, "")))
     d = contracts.empty(kind, a.side or "")
     if q and d["我方"] == "甲方" and kind not in ("补充协议", "保密协议", "其他合作协议"):
         raise DocError(f"「{kind}」里我方默认是付款的甲方，不能用对客户的报价；要用就加 --side 乙方")
@@ -568,7 +567,11 @@ def contract_new(a, cfg: Config) -> int:
     plan = Plan(f"起草 {title}", p.name if p else "")
     group = "协议" if kind.endswith("协议") else "合同"
     no = archive.issue(plan, cfg, company, group, a.no, p.name if p else "")
-    raw, left, amount = contracts.render(d, no, title, q, a.look or "正式规范")
+    look = a.look or "正式规范"
+    raw, left, amount = contracts.render(d, no, title, q, look)
+    if p and "项目名称" in left:
+        d["填写"]["项目名称"] = p.subject
+        raw, left, amount = contracts.render(d, no, title, q, look)
     key = archive.register(plan, group, title, company=company, no=no, project=p, party=theirs, party_name=other, amount=amount, due=archive.day(a.due) if a.due else "")
     n = archive.add_version(plan, key, d, f"起草 {kind}")
     at = archive.home(cfg, p, title) / f"{archive.safe(title)}_草稿.docx"
