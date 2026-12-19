@@ -14,7 +14,7 @@ from datetime import date
 from pathlib import Path
 
 from . import KbError, ai, config, describe, export, external, guard, journal, legacy, notes, search, store, versions, work
-from .config import Config, Scope
+from .config import Scope
 from .journal import Plan
 from .store import Item, View
 
