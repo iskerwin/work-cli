@@ -28,9 +28,18 @@ CALC = {"物品": "物品编号、条码或名称", "数量": "数量", "单价"
 COND = {"良品": "可以正常领用", "待检": "等待质检，不能领用", "损坏": "已损坏，等待退换或报废"}
 
 
-GROUPS = {  # 顶层 -h 按做事的顺序分组
-    "查看": ("list", "show", "report", "history"), "采购和库存": ("purchase", "inventory", "scan"), "结算和价格": ("settle", "price"),
-    "资料和设置": ("item", "supplier", "adopt", "config"), "撤销": ("undo",)}
+GROUPS = {  # 顶层 -h 和 Tab 按做事的顺序分组
+    "查询与报表": ("list", "show", "report"), "采购与库存": ("purchase", "inventory", "scan"), "结算与价格": ("settle", "price"),
+    "基础资料": ("item", "supplier", "adopt"), "系统设置": ("config",), "操作记录": ("history", "undo")}
+ACTION_GROUPS = {  # Tab 里二级动作的分组；没列出的只有一种用途，不分组
+    "purchase": {"采购计划": ("need", "plan"), "采购订单": ("add", "order", "price", "close"), "退货与换货": ("return",)},
+    "inventory": {"入库与质检": ("receive", "add", "inspect"), "领用与退库": ("issue", "consume", "return"), "借还与调拨": ("lend", "giveback", "transfer", "arrive"),
+                  "库存预留": ("reserve", "release"), "盘点与调整": ("count", "adjust", "scrap")},
+    "scan": {"单据识别": ("add", "confirm", "ignore"), "物品查找": ("code",)},
+    "settle": {"付款与退款": ("pay", "apply", "refund"), "发票与报销": ("invoice", "match", "reimburse")},
+    "price": {"报价与比价": ("quote", "compare"), "成本测算": ("calc", "batch")},
+    "config": {"系统设置": ("show", "set"), "基础资料": ("company", "location", "project"), "备份与恢复": ("backup", "restore")},
+}
 
 
 class Parser(argparse.ArgumentParser):

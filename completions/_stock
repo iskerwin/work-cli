@@ -226,8 +226,28 @@ _stock_35() {
 _stock() {
   if (( CURRENT == 2 )); then
     if [[ $PREFIX == -* ]]; then _arguments '(-h --help)-h[显示用法]' '(-h --help)--help[显示用法]' '(--json)--json[输出 JSON]' '(--describe)--describe[输出登记的任务（供 can 读取）]' '(--describe-commands)--describe-commands[输出命令结构 JSON（供 can 读取）]' '(--print-completion)--print-completion[输出 zsh 补全脚本]'; return; fi
-    local -a found=( 'list:列出物品、库存、采购单和资料' 'show:查看物品、单据、批次、设备或项目详情' 'item:管理物品、条码、包装换算和标签' 'supplier:管理供应商档案' 'purchase:管理需求、计划、采购单和供应商退货' 'inventory:办理入库、领用、退库、借还、调拨和盘点' 'settle:登记付款、退款、发票和报销' 'price:登记报价，比价和测算成本' 'scan:识别单据和条码，确认后入账' 'report:查看报表和提醒，导出 Excel' 'adopt:导入 Excel 资料、期初和历史采购' 'config:管理公司、位置、项目、设置和备份' 'history:查看操作历史' 'undo:冲销指定单据（有后续单据时先列出）' )
-    _describe -V -t commands 命令 found; return
+    local ret=1
+    local curcontext="${curcontext%:*}:local-ordered"
+    local -a found labels
+    found=( list show report )
+    labels=( 'list       -- 列出物品、库存、采购单和资料' 'show       -- 查看物品、单据、批次、设备或项目详情' 'report     -- 查看报表和提醒，导出 Excel' )
+    compadd -V '查询与报表' -X '查询与报表' -l -d labels -a found && ret=0
+    found=( purchase inventory scan )
+    labels=( 'purchase   -- 管理需求、计划、采购单和供应商退货' 'inventory  -- 办理入库、领用、退库、借还、调拨和盘点' 'scan       -- 识别单据和条码，确认后入账' )
+    compadd -V '采购与库存' -X '采购与库存' -l -d labels -a found && ret=0
+    found=( settle price )
+    labels=( 'settle     -- 登记付款、退款、发票和报销' 'price      -- 登记报价，比价和测算成本' )
+    compadd -V '结算与价格' -X '结算与价格' -l -d labels -a found && ret=0
+    found=( item supplier adopt )
+    labels=( 'item       -- 管理物品、条码、包装换算和标签' 'supplier   -- 管理供应商档案' 'adopt      -- 导入 Excel 资料、期初和历史采购' )
+    compadd -V '基础资料' -X '基础资料' -l -d labels -a found && ret=0
+    found=( config )
+    labels=( 'config     -- 管理公司、位置、项目、设置和备份' )
+    compadd -V '系统设置' -X '系统设置' -l -d labels -a found && ret=0
+    found=( history undo )
+    labels=( 'history    -- 查看操作历史' 'undo       -- 冲销指定单据（有后续单据时先列出）' )
+    compadd -V '操作记录' -X '操作记录' -l -d labels -a found && ret=0
+    return ret
   fi
   shift words; (( CURRENT-- ))
   case $words[1] in
@@ -254,8 +274,13 @@ _stock() {
     item)
       if (( CURRENT == 2 )); then
         if [[ $PREFIX == -* ]]; then _arguments '(-h --help)-h[显示用法]' '(-h --help)--help[显示用法]'; return; fi
-        local -a found=( 'add:新增物品' 'edit:修改物品、条码或包装换算' 'label:生成二维码标签（不改库存）' )
-        _describe -V -t commands 动作 found; return
+        local ret=1
+        local curcontext="${curcontext%:*}:local-ordered"
+        local -a found labels
+        found=( add edit label )
+        labels=( 'add    -- 新增物品' 'edit   -- 修改物品、条码或包装换算' 'label  -- 生成二维码标签（不改库存）' )
+        compadd -V '动作' -X '动作' -l -d labels -a found && ret=0
+        return ret
       fi
       shift words; (( CURRENT-- ))
       case $words[1] in
@@ -306,8 +331,13 @@ _stock() {
     supplier)
       if (( CURRENT == 2 )); then
         if [[ $PREFIX == -* ]]; then _arguments '(-h --help)-h[显示用法]' '(-h --help)--help[显示用法]'; return; fi
-        local -a found=( 'add:新增供应商' 'edit:修改供应商' )
-        _describe -V -t commands 动作 found; return
+        local ret=1
+        local curcontext="${curcontext%:*}:local-ordered"
+        local -a found labels
+        found=( add edit )
+        labels=( 'add   -- 新增供应商' 'edit  -- 修改供应商' )
+        compadd -V '动作' -X '动作' -l -d labels -a found && ret=0
+        return ret
       fi
       shift words; (( CURRENT-- ))
       case $words[1] in
@@ -343,8 +373,19 @@ _stock() {
     purchase)
       if (( CURRENT == 2 )); then
         if [[ $PREFIX == -* ]]; then _arguments '(-h --help)-h[显示用法]' '(-h --help)--help[显示用法]'; return; fi
-        local -a found=( 'add:新建采购单（正式、快速或历史补录）' 'need:登记项目物料需求' 'plan:按需求预留库存，缺口按供应商生成采购计划' 'order:确认采购计划并下单' 'price:补录或修改单价，已领用的成本同步补差' 'return:退货或换货给供应商' 'close:关闭采购单，不再收货' )
-        _describe -V -t commands 动作 found; return
+        local ret=1
+        local curcontext="${curcontext%:*}:local-ordered"
+        local -a found labels
+        found=( need plan )
+        labels=( 'need    -- 登记项目物料需求' 'plan    -- 按需求预留库存，缺口按供应商生成采购计划' )
+        compadd -V '采购计划' -X '采购计划' -l -d labels -a found && ret=0
+        found=( add order price close )
+        labels=( 'add     -- 新建采购单（正式、快速或历史补录）' 'order   -- 确认采购计划并下单' 'price   -- 补录或修改单价，已领用的成本同步补差' 'close   -- 关闭采购单，不再收货' )
+        compadd -V '采购订单' -X '采购订单' -l -d labels -a found && ret=0
+        found=( return )
+        labels=( 'return  -- 退货或换货给供应商' )
+        compadd -V '退货与换货' -X '退货与换货' -l -d labels -a found && ret=0
+        return ret
       fi
       shift words; (( CURRENT-- ))
       case $words[1] in
@@ -480,8 +521,25 @@ _stock() {
     inventory)
       if (( CURRENT == 2 )); then
         if [[ $PREFIX == -* ]]; then _arguments '(-h --help)-h[显示用法]' '(-h --help)--help[显示用法]'; return; fi
-        local -a found=( 'receive:按采购单收货，可分批' 'add:登记期初、客户提供等其他入库' 'issue:领用出库，成本计入项目' 'consume:登记现场或办公消耗' 'return:退库，余料按段退回原批次' 'lend:借出（所有权不变）' 'giveback:归还借出的物品（默认全部归还）' 'transfer:调拨位置、保管人或指定给项目（所有权不变）' 'arrive:登记在途调拨到货' 'inspect:登记质检结果' 'scrap:报废（需用 --note 写明原因）' 'count:导出盘点表，或按填好的表登记差异' 'adjust:调整单行库存差异（需用 --note 写明原因）' 'reserve:预留库存给项目' 'release:释放预留' )
-        _describe -V -t commands 动作 found; return
+        local ret=1
+        local curcontext="${curcontext%:*}:local-ordered"
+        local -a found labels
+        found=( receive add inspect )
+        labels=( 'receive   -- 按采购单收货，可分批' 'add       -- 登记期初、客户提供等其他入库' 'inspect   -- 登记质检结果' )
+        compadd -V '入库与质检' -X '入库与质检' -l -d labels -a found && ret=0
+        found=( issue consume return )
+        labels=( 'issue     -- 领用出库，成本计入项目' 'consume   -- 登记现场或办公消耗' 'return    -- 退库，余料按段退回原批次' )
+        compadd -V '领用与退库' -X '领用与退库' -l -d labels -a found && ret=0
+        found=( lend giveback transfer arrive )
+        labels=( 'lend      -- 借出（所有权不变）' 'giveback  -- 归还借出的物品（默认全部归还）' 'transfer  -- 调拨位置、保管人或指定给项目（所有权不变）' 'arrive    -- 登记在途调拨到货' )
+        compadd -V '借还与调拨' -X '借还与调拨' -l -d labels -a found && ret=0
+        found=( reserve release )
+        labels=( 'reserve   -- 预留库存给项目' 'release   -- 释放预留' )
+        compadd -V '库存预留' -X '库存预留' -l -d labels -a found && ret=0
+        found=( count adjust scrap )
+        labels=( 'count     -- 导出盘点表，或按填好的表登记差异' 'adjust    -- 调整单行库存差异（需用 --note 写明原因）' 'scrap     -- 报废（需用 --note 写明原因）' )
+        compadd -V '盘点与调整' -X '盘点与调整' -l -d labels -a found && ret=0
+        return ret
       fi
       shift words; (( CURRENT-- ))
       case $words[1] in
@@ -777,8 +835,16 @@ _stock() {
     settle)
       if (( CURRENT == 2 )); then
         if [[ $PREFIX == -* ]]; then _arguments '(-h --help)-h[显示用法]' '(-h --help)--help[显示用法]'; return; fi
-        local -a found=( 'pay:登记付款，可合并多单或分次付' 'apply:用预付款余额或多付金额抵扣采购单' 'refund:登记供应商退款' 'invoice:登记发票，可合并多单或分次开' 'match:将已登记的发票关联到采购单' 'reimburse:关联垫付款的报销编号（不重复计成本）' )
-        _describe -V -t commands 动作 found; return
+        local ret=1
+        local curcontext="${curcontext%:*}:local-ordered"
+        local -a found labels
+        found=( pay apply refund )
+        labels=( 'pay        -- 登记付款，可合并多单或分次付' 'apply      -- 用预付款余额或多付金额抵扣采购单' 'refund     -- 登记供应商退款' )
+        compadd -V '付款与退款' -X '付款与退款' -l -d labels -a found && ret=0
+        found=( invoice match reimburse )
+        labels=( 'invoice    -- 登记发票，可合并多单或分次开' 'match      -- 将已登记的发票关联到采购单' 'reimburse  -- 关联垫付款的报销编号（不重复计成本）' )
+        compadd -V '发票与报销' -X '发票与报销' -l -d labels -a found && ret=0
+        return ret
       fi
       shift words; (( CURRENT-- ))
       case $words[1] in
@@ -887,8 +953,16 @@ _stock() {
     price)
       if (( CURRENT == 2 )); then
         if [[ $PREFIX == -* ]]; then _arguments '(-h --help)-h[显示用法]' '(-h --help)--help[显示用法]'; return; fi
-        local -a found=( 'quote:登记供应商报价' 'compare:比较各供应商价格、历史最低和库存价' 'calc:测算内部成本和报价（不改库存）' 'batch:补录期初、盘盈批次的单价' )
-        _describe -V -t commands 动作 found; return
+        local ret=1
+        local curcontext="${curcontext%:*}:local-ordered"
+        local -a found labels
+        found=( quote compare )
+        labels=( 'quote    -- 登记供应商报价' 'compare  -- 比较各供应商价格、历史最低和库存价' )
+        compadd -V '报价与比价' -X '报价与比价' -l -d labels -a found && ret=0
+        found=( calc batch )
+        labels=( 'calc     -- 测算内部成本和报价（不改库存）' 'batch    -- 补录期初、盘盈批次的单价' )
+        compadd -V '成本测算' -X '成本测算' -l -d labels -a found && ret=0
+        return ret
       fi
       shift words; (( CURRENT-- ))
       case $words[1] in
@@ -952,8 +1026,16 @@ _stock() {
     scan)
       if (( CURRENT == 2 )); then
         if [[ $PREFIX == -* ]]; then _arguments '(-h --help)-h[显示用法]' '(-h --help)--help[显示用法]'; return; fi
-        local -a found=( 'add:识别单据，存为待确认（不入账）' 'confirm:核对识别结果并入账' 'ignore:忽略识别结果（不删除原件）' 'code:用扫码枪内容或照片查找物品' )
-        _describe -V -t commands 动作 found; return
+        local ret=1
+        local curcontext="${curcontext%:*}:local-ordered"
+        local -a found labels
+        found=( add confirm ignore )
+        labels=( 'add      -- 识别单据，存为待确认（不入账）' 'confirm  -- 核对识别结果并入账' 'ignore   -- 忽略识别结果（不删除原件）' )
+        compadd -V '单据识别' -X '单据识别' -l -d labels -a found && ret=0
+        found=( code )
+        labels=( 'code     -- 用扫码枪内容或照片查找物品' )
+        compadd -V '物品查找' -X '物品查找' -l -d labels -a found && ret=0
+        return ret
       fi
       shift words; (( CURRENT-- ))
       case $words[1] in
@@ -1052,8 +1134,19 @@ _stock() {
     config)
       if (( CURRENT == 2 )); then
         if [[ $PREFIX == -* ]]; then _arguments '(-h --help)-h[显示用法]' '(-h --help)--help[显示用法]'; return; fi
-        local -a found=( 'show:查看设置、公司、位置和数据文件' 'set:修改设置' 'company:新增或修改公司' 'location:新增或修改位置' 'project:新增或修改项目' 'backup:备份数据库（不覆盖已有文件）' 'restore:从备份恢复（先自动备份现在的库）' )
-        _describe -V -t commands 动作 found; return
+        local ret=1
+        local curcontext="${curcontext%:*}:local-ordered"
+        local -a found labels
+        found=( show set )
+        labels=( 'show      -- 查看设置、公司、位置和数据文件' 'set       -- 修改设置' )
+        compadd -V '系统设置' -X '系统设置' -l -d labels -a found && ret=0
+        found=( company location project )
+        labels=( 'company   -- 新增或修改公司' 'location  -- 新增或修改位置' 'project   -- 新增或修改项目' )
+        compadd -V '基础资料' -X '基础资料' -l -d labels -a found && ret=0
+        found=( backup restore )
+        labels=( 'backup    -- 备份数据库（不覆盖已有文件）' 'restore   -- 从备份恢复（先自动备份现在的库）' )
+        compadd -V '备份与恢复' -X '备份与恢复' -l -d labels -a found && ret=0
+        return ret
       fi
       shift words; (( CURRENT-- ))
       case $words[1] in

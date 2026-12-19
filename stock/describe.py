@@ -138,6 +138,17 @@ def entries(table: dict[str, str]) -> str:
     return " ".join(quote(f"{k.replace(':', chr(92) + ':')}:{v}") for k, v in table.items())
 
 
+def grouped(groups, about: dict[str, str], quote, pad: str = "    ") -> list[str]:
+    """按组列出命令的 zsh 语句，结果放在 ret。自己排版：_describe 每组各自对齐，组间会错开；
+    local-ordered 是 dotfiles 里 fzf-tab 不重排的上下文。有候选要返回 0，否则 zsh 换匹配规则重跑，顺序会乱。"""
+    wide = max(map(len, about))
+    out = ['local curcontext="${curcontext%:*}:local-ordered"', "local -a found labels"]
+    for title, names in groups:
+        out += [f"found=( {' '.join(names)} )", f"labels=( {' '.join(quote(f'{n:<{wide}}  -- {about[n]}') for n in names)} )",
+                f"compadd -V {quote(title)} -X {quote(title)} -l -d labels -a found && ret=0"]
+    return [pad + x for x in out]
+
+
 def completion(top) -> str:
     from . import cli
 
@@ -179,8 +190,9 @@ def completion(top) -> str:
         if not s:
             return [f"{depth}_arguments -s -S " + f" \\\n{depth}  ".join(specs)]
         table = {c.dest: c.help for c in s._choices_actions}
+        groups = cli.GROUPS if path == "stock" else cli.ACTION_GROUPS.get(path.partition(" ")[2], {s.metavar: tuple(table)})
         out = [f"{depth}if (( CURRENT == 2 )); then", f"{depth}  if [[ $PREFIX == -* ]]; then _arguments {' '.join(specs)}; return; fi",
-               f"{depth}  local -a found=( {entries(table)} )", f"{depth}  _describe -V -t commands {s.metavar} found; return", f"{depth}fi", f"{depth}shift words; (( CURRENT-- ))", f"{depth}case $words[1] in"]
+               f"{depth}  local ret=1", *grouped(groups.items(), table, quote, depth + "  "), f"{depth}  return ret", f"{depth}fi", f"{depth}shift words; (( CURRENT-- ))", f"{depth}case $words[1] in"]
         for name in table:
             out += [f"{depth}  {name})", *node(f"{path} {name}", s.choices[name], depth + "    "), f"{depth}    ;;"]
         return [*out, f"{depth}esac"]

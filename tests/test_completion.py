@@ -41,6 +41,24 @@ def cases():
                         yield f"{lead}{k}=", deep
 
 
+def groups_of(text: str) -> dict | None:
+    name = text.removeprefix("stock ").strip()
+    return cli.GROUPS if text == "stock " else cli.ACTION_GROUPS.get(name) if text == f"stock {name} " else None
+
+
+def in_groups(seen: str, groups: dict) -> bool:
+    """组名和顺序同定义，各组的说明对齐在同一列。"""
+    lines = [x.rstrip() for x in seen.splitlines()]
+    rows = [m.group(1) for x in lines if (m := re.match(r"([a-z]+) +-- ", x)) or (m := re.fullmatch(f"({'|'.join(groups)})", x))]
+    return rows == [x for title, names in groups.items() for x in (title, *names)] and len({x.index(" -- ") for x in lines if re.match(r"[a-z]+ +-- ", x)}) == 1
+
+
+def test_every_action_is_in_one_group():
+    parts = {path.partition(" ")[2]: describe.subs(p) for path, _, p in describe.walk(cli.build())}
+    for name, groups in {"": cli.GROUPS, **cli.ACTION_GROUPS}.items():
+        assert sorted(n for names in groups.values() for n in names) == sorted(parts[name].choices)
+
+
 def session(jobs, home: Path) -> list[str]:
     """一个全新的 zsh 依次试几条输入，返回对不上的。"""
     home.mkdir()
@@ -59,7 +77,9 @@ def session(jobs, home: Path) -> list[str]:
     bad = []
     try:
         os.write(main, (f"stty cols 240 rows 100; fpath=({FOLDER} $fpath); autoload -Uz compinit; compinit -u -d {home}/dump; setopt no_list_beep auto_list no_list_ambiguous no_always_last_prompt; "
-                        "LISTMAX=9999; PS1='RDY> '; done-mark() { zle -I; BUFFER=; print DO''NE }; zle -N done-mark; bindkey '^X^D' done-mark; print RE''ADY\n").encode())
+                        "LISTMAX=9999; PS1='RDY> '; "
+                        # 和日常的 shell 一样有几轮匹配规则：有候选却返回失败时，zsh 会逐轮重跑并打乱顺序
+                        "zstyle ':completion:*' matcher-list '' 'm:{a-zA-Z}={A-Za-z}' 'r:|=*' 'l:|=* r:|=*'; done-mark() { zle -I; BUFFER=; print DO''NE }; zle -N done-mark; bindkey '^X^D' done-mark; print RE''ADY\n").encode())
         assert "READY" in read(r"READY\s[\s\S]*RDY>", 20)
         for text, want in jobs:
             os.write(main, text.encode() + b"\t\x18\x04")
@@ -71,6 +91,8 @@ def session(jobs, home: Path) -> list[str]:
                 if not re.search(rf"(?<![\w-]){re.escape(k)}\S* .*?-- {re.escape(v)}", flat):
                     bad.append(f"「{text}」没有 {k}：{v}\n{seen[-1500:]}")
                     break
+            if (groups := groups_of(text)) and not in_groups(seen, groups):
+                bad.append(f"「{text}」的分组、顺序或对齐不对\n{seen[-1500:]}")
     finally:
         p.kill()
         p.wait()
