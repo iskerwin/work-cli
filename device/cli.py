@@ -22,7 +22,7 @@ COMMANDS = {
     'history': '查看操作历史', 'undo': '撤销指定操作（先检查后续改动）',
 }
 GROUPS = [('安装与入库', ['scan', 'edit', 'install', 'platform']), ('清单与台账', ['list', 'show', 'add', 'point', 'ledger', 'adopt']),
-          ('验收与维护', ['accept', 'service', 'backup', 'check']), ('设置与历史', ['config', 'history', 'undo'])]
+          ('验收与维护', ['accept', 'service', 'backup', 'check']), ('系统设置', ['config']), ('操作记录', ['history', 'undo'])]
 # desk 时期的写法 → 正式命令
 LEGACY = {'batch': ['platform', 'export'], '入库表': ['platform', 'export'], 'import': ['platform', 'import'],
           '回填': ['platform', 'import'], 'collect': ['ledger', 'collect'], '汇总': ['ledger', 'collect'],

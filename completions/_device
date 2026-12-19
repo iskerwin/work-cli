@@ -44,29 +44,27 @@ _device_photos() {
 }
 
 _device() {
-  local -a commands=(
-    'list:列出设备，或目录里的表格'
-    'show:查看设备或项目的详情和履历'
-    'add:登记设备、批量设备、材料、点位或合同项'
-    'edit:修改安装批次或项目清单里的设备'
-    'scan:识别安装照片并生成设备安装记录'
-    'point:管理物理点位档案'
-    'install:登记安装、移机或拆除'
-    'platform:平台入库表、入库结果和消防主机点位表'
-    'accept:生成验收单或登记签收日期'
-    'service:登记维修、送修、更换、回收、质保或报废'
-    'backup:清单备份，网络设备配置备份和管理方式'
-    'check:检查清单、标识冲突和索引'
-    'ledger:公司台账：独立汇总、汇总进台账或拆分'
-    'adopt:接管旧清单、安装记录和台账'
-    'config:查看或设置设备规则'
-    'history:查看操作历史'
-    'undo:撤销指定操作（先检查后续改动）'
-  )
   if (( CURRENT == 2 )); then
-    _describe -t commands 命令 commands
-    [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--root[指定公司文件夹所在的根目录（默认取设置）]:目录:_files -/' '--json[输出 JSON（给脚本和 AI）]'
-    return
+    local ret=1
+    local curcontext="${curcontext%:*}:local-ordered"
+    local -a found labels
+    found=( scan edit install platform )
+    labels=( 'scan      -- 识别安装照片并生成设备安装记录' 'edit      -- 修改安装批次或项目清单里的设备' 'install   -- 登记安装、移机或拆除' 'platform  -- 平台入库表、入库结果和消防主机点位表' )
+    compadd -V '安装与入库' -X '安装与入库' -l -d labels -a found && ret=0
+    found=( list show add point ledger adopt )
+    labels=( 'list      -- 列出设备，或目录里的表格' 'show      -- 查看设备或项目的详情和履历' 'add       -- 登记设备、批量设备、材料、点位或合同项' 'point     -- 管理物理点位档案' 'ledger    -- 公司台账：独立汇总、汇总进台账或拆分' 'adopt     -- 接管旧清单、安装记录和台账' )
+    compadd -V '清单与台账' -X '清单与台账' -l -d labels -a found && ret=0
+    found=( accept service backup check )
+    labels=( 'accept    -- 生成验收单或登记签收日期' 'service   -- 登记维修、送修、更换、回收、质保或报废' 'backup    -- 清单备份，网络设备配置备份和管理方式' 'check     -- 检查清单、标识冲突和索引' )
+    compadd -V '验收与维护' -X '验收与维护' -l -d labels -a found && ret=0
+    found=( config )
+    labels=( 'config    -- 查看或设置设备规则' )
+    compadd -V '系统设置' -X '系统设置' -l -d labels -a found && ret=0
+    found=( history undo )
+    labels=( 'history   -- 查看操作历史' 'undo      -- 撤销指定操作（先检查后续改动）' )
+    compadd -V '操作记录' -X '操作记录' -l -d labels -a found && ret=0
+    [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--root[指定公司文件夹所在的根目录（默认取设置）]:目录:_files -/' '--json[输出 JSON（给脚本和 AI）]' && ret=0
+    return ret
   fi
   local cmd=$words[2]
   shift words; (( CURRENT-- ))

@@ -119,6 +119,17 @@ def esc(text: str) -> str:
     return re.sub(r"([\[\]:\\])", r"\\\1", text)
 
 
+def grouped(groups, about: dict[str, str], quote, pad: str = "    ") -> list[str]:
+    """按组列出命令的 zsh 语句，结果放在 ret。自己排版：_describe 每组各自对齐，组间会错开；
+    local-ordered 是 dotfiles 里 fzf-tab 不重排的上下文。有候选要返回 0，否则 zsh 换匹配规则重跑，顺序会乱。"""
+    wide = max(map(len, about))
+    out = ['local curcontext="${curcontext%:*}:local-ordered"', "local -a found labels"]
+    for title, names in groups:
+        out += [f"found=( {' '.join(names)} )", f"labels=( {' '.join(quote(f'{n:<{wide}}  -- {about[n]}') for n in names)} )",
+                f"compadd -V {quote(title)} -X {quote(title)} -l -d labels -a found && ret=0"]
+    return [pad + x for x in out]
+
+
 def completion(top: argparse.ArgumentParser) -> str:
     """completions/_device：命令、选项和每个固定词都带说明，与 -h 同源；设备、照片按当前目录动态取。"""
     from . import cli, listbook as lb
@@ -163,12 +174,10 @@ def completion(top: argparse.ArgumentParser) -> str:
             "  _describe -t devices 设备 found", "}",
             "_device_photos() {", "  local -a found; found=( ${(f)\"$(command device _complete photos \"$(_device_where)\" 2>/dev/null)\"} )",
             "  _describe -t photos 照片 found", "}", "",
-            "_device() {", "  local -a commands=("]
-    out += [f"    {q(f'{c.dest}:{c.help}')}" for c in sub._choices_actions]
-    out += ["  )", "  if (( CURRENT == 2 )); then", "    _describe -t commands 命令 commands",
+            "_device() {", "  if (( CURRENT == 2 )); then", "    local ret=1", *grouped(cli.GROUPS, {c.dest: c.help for c in sub._choices_actions}, q),
             "    [[ $PREFIX == -* ]] && _arguments " + " ".join(q(f"{o}[{esc(x.help)}]" + ("" if x.nargs == 0 else f":{esc(x.metavar)}:_files -/"))
-                                                               for x in top._actions for o in x.option_strings),
-            "    return", "  fi", "  local cmd=$words[2]", "  shift words; (( CURRENT-- ))", "  case $cmd in"]
+                                                               for x in top._actions for o in x.option_strings) + " && ret=0",
+            "    return ret", "  fi", "  local cmd=$words[2]", "  shift words; (( CURRENT-- ))", "  case $cmd in"]
     for name, p in sub.choices.items():
         specs = []
         for x in p._actions:
