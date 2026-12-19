@@ -2,7 +2,7 @@
 
 管理客户项目的资料、进度和状态。独立工具，数据都在项目文件夹里的 `项目概览.md`，不依赖 desk。
 
-> PATH 上的 `project` 目前还是 desk 的旧命令。试用新工具请从本仓库运行（下文的 `project` 都指 `uv run project`）；切换步骤见 [迁移方案](docs/迁移方案.md)。
+独立安装后直接运行 `project`。旧版切换说明见[迁移方案](docs/迁移方案.md)。
 
 ```sh
 uv sync
@@ -58,7 +58,7 @@ project add <项目> --doc 购销合同 --no-fields         # 都不带入
 fpath=(~/Developer/project/completions $fpath); autoload -Uz compinit; compinit
 ```
 
-它按命令名 `project` 补全，切换入口前 PATH 上的 `project` 是旧命令，所以只在试用的终端里加载。改了命令或帮助后重新生成：`uv run project --print-completion > completions/_project`。
+本机的 zsh 自动加载仓库里的补全。改了命令或帮助后重新生成：`uv run project --print-completion > completions/_project`。
 
 ## 文件位置
 
