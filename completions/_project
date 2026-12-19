@@ -76,24 +76,24 @@ _project_item() {
 }
 
 _project() {
-  local -a commands=(
-    'list:列出和筛选项目，导出汇总或更新台账'
-    'show:查看项目资料、进度和待处理事项'
-    'new:新建项目'
-    'adopt:接管已有的项目文件夹'
-    'edit:修改字段、状态、资料要求和待办'
-    'check:检查缺失、逾期和待确认'
-    'add:归档文件，制作文档，登记设备，记备注'
-    'progress:管理进度，导出和回填 Excel'
-    'open:打开项目，或在项目里运行 doc、device、tidy'
-    'config:查看、修改配置，升级资料模板'
-    'history:查看操作历史'
-    'undo:撤销指定操作（先检查后续改动）'
-  )
   if (( CURRENT == 2 )); then
-    _describe -t commands 命令 commands
-    [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--root[指定公司文件夹所在的根目录（默认取配置）]:目录:_files -/' '--json[输出 JSON]'
-    return
+    local ret=1
+    local curcontext="${curcontext%:*}:local-ordered"
+    local -a found labels
+    found=( list show new edit check )
+    labels=( 'list      -- 列出和筛选项目，导出汇总或更新台账' 'show      -- 查看项目资料、进度和待处理事项' 'new       -- 新建项目' 'edit      -- 修改字段、状态、资料要求和待办' 'check     -- 检查缺失、逾期和待确认' )
+    compadd -V '项目管理' -X '项目管理' -l -d labels -a found && ret=0
+    found=( add progress open )
+    labels=( 'add       -- 归档文件，制作文档，登记设备，记备注' 'progress  -- 管理进度，导出和回填 Excel' 'open      -- 打开项目，或在项目里运行 doc、device、tidy' )
+    compadd -V '资料与进度' -X '资料与进度' -l -d labels -a found && ret=0
+    found=( adopt config )
+    labels=( 'adopt     -- 接管已有的项目文件夹' 'config    -- 查看、修改配置，升级资料模板' )
+    compadd -V '接管与设置' -X '接管与设置' -l -d labels -a found && ret=0
+    found=( history undo )
+    labels=( 'history   -- 查看操作历史' 'undo      -- 撤销指定操作（先检查后续改动）' )
+    compadd -V '操作记录' -X '操作记录' -l -d labels -a found && ret=0
+    [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--root[指定公司文件夹所在的根目录（默认取配置）]:目录:_files -/' '--json[输出 JSON]' && ret=0
+    return ret
   fi
   local cmd=$words[2]
   shift words; (( CURRENT-- ))

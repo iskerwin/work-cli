@@ -31,8 +31,8 @@ COMMANDS = {
 }
 
 
-GROUPS = [("日常", ["list", "show", "new", "edit", "check"]), ("资料与进度", ["add", "progress", "open"]),
-          ("接管与设置", ["adopt", "config"]), ("历史与撤销", ["history", "undo"])]
+GROUPS = [("项目管理", ["list", "show", "new", "edit", "check"]), ("资料与进度", ["add", "progress", "open"]),
+          ("接管与设置", ["adopt", "config"]), ("操作记录", ["history", "undo"])]
 
 
 # ── 输出 ──────────────────────────────────────────
