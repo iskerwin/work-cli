@@ -8,8 +8,8 @@ import pytest
 def work(tmp_path, monkeypatch):
     """每个测试一份临时根目录、档案库、历史和设置，碰不到真实资料。"""
     root = tmp_path / "Work"
-    for c in ("甲公司", "乙公司"):
-        (root / c / "01_客户项目/广州_滨江大楼").mkdir(parents=True)
+    for c, name in (("甲公司", "广州_滨江大楼"), ("乙公司", "深圳_样例园区")):
+        (root / c / "01_客户项目" / name).mkdir(parents=True)
     for k in [k for k in os.environ if k.startswith(("DOC_", "PROJECT_", "TIDY_"))]:
         if k != "DOC_OFFICE_TESTS":
             monkeypatch.delenv(k)

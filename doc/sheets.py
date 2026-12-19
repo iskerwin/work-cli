@@ -392,3 +392,74 @@ def _table(ws, cached, path: Path) -> list[dict]:
         if any(v not in (None, "") for v in row.values()):
             out.append(row)
     return out
+
+
+# ── 客户指定的样表 ─────────────────────────────
+
+FILL = {"名称": "名称", "品牌": "品牌", "规格型号": "规格型号", "单位": "单位", "数量": "数量", "单价": "单价", "税率": "税率", "备注": "备注", "金额": "金额"}
+
+
+def sample(raw: bytes, name: str, rows: list[dict]) -> tuple[bytes, list[str]]:
+    """把对外明细填进客户的样表：只写明细区的空格，样式、公式、合并和其他内容都不动。
+    样表里已经有明细的按名称和规格对上再填价；对不上、放不下、有保不住的内容就不做，说明原因。"""
+    from io import BytesIO
+
+    from . import books, library
+
+    books.lossless(raw, name)
+    wb = openpyxl.load_workbook(BytesIO(raw))
+    found = [(ws, a) for ws in wb.worksheets if ws.sheet_state == "visible" and (a := library.items_of(ws))]
+    if len(found) != 1:
+        raise DocError(f"{name} 里{'没有找到明细表（表头要有名称和数量，下面要有画好的行）' if not found else '有几张明细表，分不清填哪张'}")
+    ws, (head, first, last, cols) = found[0]
+    where = {field: i + 1 for i, field in cols.items()}
+    if "单价" not in where:
+        raise DocError(f"{name} 的明细表没有单价列")
+    before = {(s.title, c.coordinate): c.value for s in wb.worksheets for r in s.iter_rows() for c in r if c.value is not None}
+    given = [r for r in range(first, last + 1) if ws.cell(r, where["名称"]).value not in (None, "")]
+    left, target = list(rows), {}
+    if given:
+        for r in given:
+            want = quote.identity({"名称": ws.cell(r, where["名称"]).value, "规格型号": ws.cell(r, where["规格型号"]).value if "规格型号" in where else ""})
+            hit = [x for x in left if quote.identity(x) == want] or [x for x in left if quote.identity(x)[0] == want[0]]
+            if any(ws.cell(r, where[k]).value not in (None, "") for k in ("数量", "单位") if k in where) or hit:
+                if len(hit) != 1:
+                    raise DocError(f"{name} 第 {r} 行「{ws.cell(r, where['名称']).value}」在报价里{'没有' if not hit else '不止一项'}，没有填")
+                target[r] = hit[0]
+                left.remove(hit[0])
+        if left:
+            raise DocError(f"{name} 里没有这些项：{'、'.join(x['名称'] for x in left)}；先在样表加行，或从报价里去掉")
+    else:
+        if len(rows) > last - first + 1:
+            raise DocError(f"{name} 的明细区只有 {last - first + 1} 行，报价有 {len(rows)} 项；先在样表里加够行（连同公式），这样合计才不会错")
+        target = dict(zip(range(first, last + 1), rows))
+    written, notes = set(), []
+    for r, x in target.items():
+        for field, c in where.items():
+            if field not in FILL or x.get(FILL[field]) in (None, ""):
+                continue
+            cell = ws.cell(r, c)
+            if type(cell).__name__ == "MergedCell":
+                raise DocError(f"{name} 的 {cell.coordinate} 是合并单元格，填不了")
+            formula = isinstance(cell.value, str) and cell.value.startswith("=")
+            if formula:
+                if field in ("单价", "数量"):
+                    raise DocError(f"{name} 的 {cell.coordinate} 是公式，{field}填不进去")
+                continue  # 金额公式保留
+            value = x[FILL[field]]
+            value = _num(value) if field in ("数量", "单价", "税率", "金额") else value
+            if given and field in ("名称", "品牌", "规格型号", "单位", "数量", "备注") and cell.value not in (None, ""):
+                if field == "数量" and money.num(cell.value) != value:
+                    raise DocError(f"{name} 第 {r} 行的数量是 {cell.value}，报价是 {money.plain(value)}；先改成一致")
+                continue
+            cell.value = value
+            written.add((ws.title, cell.coordinate))
+    for key, v in before.items():
+        if key not in written and wb[key[0]][key[1]].value != v:
+            raise DocError(f"{name} 的 {key[0]}!{key[1]} 会被改动，没有另存")
+    if any(isinstance(v, str) and v.startswith("=") for v in before.values()):
+        notes.append("样表里的公式要用 Excel 打开后才有结果（doc finalize 会重算）")
+    wb.calculation.fullCalcOnLoad = True
+    out = BytesIO()
+    wb.save(out)
+    return out.getvalue(), notes

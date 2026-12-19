@@ -17,14 +17,14 @@ KIND = {"报价": "报价单和它的内部底价", "合同": "购销、工程�
         "验收": "各类验收单和记录", "通知": "通知、函和纪要", "采购": "采购单和供应商报价", "其他": "其他文件"}
 REGISTERED = ("报价", "合同", "协议", "底价")  # 默认登记，其他种类加 --register
 CODE = {"报价": "BJ", "合同": "HT", "协议": "XY", "底价": "DJ", "方案": "FA", "清单": "QD", "验收": "YS", "通知": "TZ", "采购": "CG", "其他": "QT"}
-CONTRACT_STATE = {"草稿": "正在起草", "待确认": "已发对方核对，等回复", "待签署": "内容已定，等双方签署", "已签署": "已收到双方签署件", "履行中": "正在履行（进度和付款由 project、stock 管）", "已完成": "双方义务履行完毕",
+CONTRACT_STATE = {"草稿": "正在起草", "待确认": "等对方回复，或历史文件等人工核对", "待签署": "内容已定，等双方签署", "已签署": "已收到双方签署件", "履行中": "正在履行（进度和付款由 project、stock 管）", "已完成": "双方义务履行完毕",
                   "已终止": "提前解除或终止", "已作废": "没有生效，不再使用"}
 QUOTE_STATE = {"草稿": "正在报价", "已定稿": "已生成定稿文件", "已报出": "已发给客户", "已成交": "客户接受，可转合同", "未成交": "没有成交", "已作废": "不再使用"}
 OTHER_STATE = {"草稿": "正在编写", "已定稿": "已生成定稿文件", "已作废": "不再使用"}
 STATE = CONTRACT_STATE | QUOTE_STATE
 FIELD = {"标题": "档案标题", "对方": "客户或供应商名称", "项目": "所属项目", "金额": "含税金额", "日期": "签订或编制日期", "到期": "到期日期，用于提醒", "备注": "补充说明", "编号": "档案编号（留空为无号）"}
 COLUMN = {"标题": "title", "对方": "party_name", "项目": "project", "金额": "amount", "日期": "date", "到期": "due", "备注": "note", "编号": "no"}
-ROLE = {"草稿": "对外的草稿", "内部": "内部底价，不外发", "定稿": "可以发出的定稿", "签署件": "双方签署的扫描件", "附件": "随文件一起的附件", "原件": "接管的历史文件"}
+ROLE = {"草稿": "对外的草稿", "内部": "内部底价，不外发", "定稿": "可以发出的定稿", "签署件": "双方签署的扫描件", "附件": "随文件一起的附件", "原件": "接管的历史文件，doc 从不改写"}
 LINK = {"依据": "本份依据对方编制（如合同依据报价）", "补充": "本份补充对方（如补充协议）", "替代": "本份替代对方", "相关": "其他关联"}
 NUMBERING = {"自动": "按公司、类型和月份自动编号（默认）", "无": "不编号"}
 INSIDE = "内部资料"
@@ -331,7 +331,7 @@ def guess(path: Path) -> dict:
     except DocError:
         when = datetime.fromtimestamp(path.stat().st_mtime).date().isoformat()
     party = m[1].strip() if (m := re.search(r"(?:客户|甲方|买方)(?:（[^）]*）)?\s*[：:]\s*([^\s，,。；;|【】]{4,40})", text)) else ""
-    return {"kind": kind, "no": no, "amount": amounts[-1] if amounts and len(set(amounts)) == 1 else None, "date": when, "party": party, "signed": bool(re.search(r"已签|盖章|签署件|扫描", name))}
+    return {"kind": kind, "no": no, "amount": amounts[-1] if amounts and len(set(amounts)) == 1 else None, "date": when, "party": party}
 
 
 def adopt(cfg: Config, paths: list[Path], every: bool = False) -> tuple[list[Plan], list[str]]:
@@ -363,17 +363,24 @@ def adopt(cfg: Config, paths: list[Path], every: bool = False) -> tuple[list[Pla
         same = by_no(g["no"], company, kind) if g["no"] else None
         if not same and g["no"]:
             same = next(({"id": s.path.split("/")[1], **s.new} for q in plans for s in q.steps if s.kind == "row" and s.path.startswith("archive/") and (s.new["no"], s.new["company"], s.new["kind"]) == (g["no"], company, kind)), None)
-        role = "内部" if kind == "底价" else "签署件" if g["signed"] and kind in ("合同", "协议") else "原件"
+        # 文件名里的 已签、盖章、扫描 说明不了真的签过：一律按原件登记，签署只能由人用 contract sign 确认
+        role = "内部" if kind == "底价" else "原件"
         if same:
-            n = add_version(plan, same["id"], {}, f"接管 {path.name}") + sum(1 for q in plans for s in q.steps if s.kind == "row" and s.path.startswith("version/") and s.new["archive"] == same["id"])
-            if n > 1:
+            here = versions(same["id"])
+            if any(db.load(v["data"]) for v in here):  # doc 生成的档案：只多登记一份文件，不动现有版本的内容
+                add_file(plan, same["id"], here[-1]["n"], role, path, sha)
+                plan.notes.append(f"编号和 {label(same)} {same['title']} 相同，登记为它的原件，版本和状态不变")
+            else:
+                n = add_version(plan, same["id"], {}, f"接管 {path.name}") + sum(1 for q in plans for s in q.steps if s.kind == "row" and s.path.startswith("version/") and s.new["archive"] == same["id"])
                 next(s for s in plan.steps if s.path.startswith("version/")).new["n"] = n
-            add_file(plan, same["id"], n, role, path, sha)
+                add_file(plan, same["id"], n, role, path, sha)
         else:
-            key = register(plan, kind, path.stem, company=company, no=g["no"], project=p, party_name=g["party"], state="已签署" if role == "签署件" else "已定稿" if "已定稿" in states(kind) else "草稿",
-                           amount=g["amount"], date=g["date"], note="接管的历史文件，信息按文件推测")
+            state = "待确认" if kind in ("合同", "协议") else "已定稿"
+            key = register(plan, kind, path.stem, company=company, no=g["no"], project=p, party_name=g["party"], state=state, amount=g["amount"], date=g["date"], note="接管的历史文件，信息按文件推测")
             add_version(plan, key, {}, f"接管 {path.name}")
             add_file(plan, key, 1, role, path, sha)
+        if kind in ("合同", "协议"):
+            plan.notes.append("没有认定是否签署；核对双方签字盖章后，用 doc contract sign <编号> <文件> 确认")
         if kind == "底价" and p and INSIDE not in path.parts:
             plan.notes.append(f"{path.name} 是内部成本，建议放进 {INSIDE}/（这里不移动）")
         plans.append(plan)

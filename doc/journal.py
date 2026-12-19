@@ -240,6 +240,15 @@ def _rows_out(steps: list[dict]) -> None:
             raise
 
 
+def _guard(steps: list[Step]) -> None:
+    """接管的原件和人工确认的签署件只登记，不改写、不移走；不管哪个命令来写都挡在这里。"""
+    with closing(db.connect()) as con:
+        for s in steps:
+            for at in {s.path, s.source} if s.kind == "move" else {s.path} if s.kind == "write" and s.before is not None else ():
+                if got := con.execute("SELECT role FROM file WHERE path=? AND role IN ('原件','签署件')", (at,)).fetchone():
+                    raise DocError(f"{at} 是登记的{got[0]}，不能改写；换一个文件名")
+
+
 def _do(step: Step, folder: Path, n: int) -> None:
     path = Path(step.path)
     if step.kind == "mkdir":
@@ -293,6 +302,7 @@ def _undo(step: dict, folder: Path, n: int) -> None:
 def apply(plan: Plan) -> str:
     """执行并记入历史，返回操作编号。中途出错时把做完的步骤退回去。"""
     with lock():
+        _guard(plan.steps)
         op = _open(plan.title, plan.project, plan.shared)
         folder = _root() / op["id"]
         try:
