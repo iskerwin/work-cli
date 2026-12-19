@@ -26,9 +26,15 @@ COMMANDS = {
     "config": "查看设置，管理基础资料、凭据和备份", "history": "查看操作历史", "undo": "撤销操作（后面又改过的不撤）",
     "use": "将空白模板复制到项目", "fill": "按数据填好一份模板", "restyle": "统一 Word 文档的样式", "form": "将 Excel 清单转为 Word 验收单",
 }
-GROUPS = {  # 顶层 -h 按做事的顺序分组
-    "查找和管理": ("list", "show", "edit", "adopt", "bundle"), "起草": ("quote", "contract", "use", "fill", "form", "new", "ask"),
-    "检查和定稿": ("check", "restyle", "convert", "finalize"), "模板、设置和撤销": ("template", "config", "history", "undo"),
+GROUPS = {  # 顶层 -h 和 Tab 按做事的顺序分组
+    "文档管理": ("list", "show", "edit", "adopt", "bundle"), "文档编制": ("quote", "contract", "use", "fill", "form", "new", "ask"),
+    "审核定稿": ("check", "restyle", "convert", "finalize"), "模板与设置": ("template", "config"), "操作记录": ("history", "undo"),
+}
+ACTION_GROUPS = {  # Tab 里二级动作的分组
+    "quote": {"报价编制": ("new", "edit", "sync"), "查询比价": ("show", "compare", "price"), "物料清单": ("expand",)},
+    "contract": {"合同起草": ("new", "edit"), "审阅比对": ("show", "compare", "review"), "签署履约": ("sign", "state", "link", "remind")},
+    "template": {"模板查询": ("list", "show", "compare", "preview"), "版本维护": ("add", "rollback")},
+    "config": {"系统设置": ("show", "set"), "资料与凭据": ("base", "secret"), "备份恢复": ("backup", "restore")},
 }
 TEMPLATE = {"list": "列出通用和私有模板", "show": "查看模板的版本和变量", "add": "从代表文件存一份私有模板", "compare": "比较两个版本", "preview": "另存一份用来预览", "rollback": "改用旧版本"}
 CONFIG = {"show": "查看全部设置和位置", "set": "修改设置", "base": "管理共享基础资料", "secret": "管理钥匙串里的凭据", "backup": "备份档案库", "restore": "从备份恢复档案库"}

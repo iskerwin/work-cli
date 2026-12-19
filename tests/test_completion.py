@@ -58,6 +58,8 @@ def test_describe(run):
 # 命令行回显里的标记是拆开写的，不会被当成真的；BAUDRATE=0 让 zle 有未读按键时也照样先画完补全列表
 SETUP = """stty cols 200 rows 70; fpath=({folder} $fpath); autoload -Uz compinit; compinit -u -d {home}/dump
 setopt no_list_beep auto_list no_list_ambiguous; LISTMAX=999; BAUDRATE=0; PS1='%% '
+# 和日常的 shell 一样有几轮匹配规则：补全函数有候选却返回失败时，zsh 会逐轮重跑并打乱顺序
+zstyle ':completion:*' matcher-list '' 'm:{{a-zA-Z}}={{A-Za-z}}' 'r:|=*' 'l:|=* r:|=*'
 ended() {{ zle -R; print -n '<TAB-''DONE>' }}; zle -N ended; bindkey '^X^E' ended
 started() {{ print -n '<ZLE-''READY>' }}; zle -N zle-line-init started
 """
@@ -96,6 +98,7 @@ def tab(line: str, home: Path) -> str:
 @pytest.mark.parametrize("line, words", [
     ("doc ", cli.COMMANDS),
     ("doc quote ", quotes.ACTION),
+    ("doc contract ", {name: text for name, (text, _) in describe.children(describe.children(cli.parser())["contract"][1]).items()}),
     ("doc list --kind ", archive.KIND),
     ("doc list --state ", archive.STATE),
     ("doc edit x --set ", archive.FIELD),
@@ -138,3 +141,20 @@ def test_one_tab_lists_every_word_with_its_description(line, words, tmp_path):
     seen = tab(line, tmp_path)
     for k, v in words.items():
         assert re.search(rf"{re.escape(k)}.* -- {re.escape(v)}", seen), f"{k}：{v}\n{seen}"
+
+
+def test_every_command_is_in_one_group():
+    top = describe.children(cli.parser())
+    for names, groups in [(top, cli.GROUPS), *((describe.children(top[c][1]), g) for c, g in cli.ACTION_GROUPS.items())]:
+        listed = [n for group in groups.values() for n in group]
+        assert sorted(listed) == sorted(names)
+
+
+@pytest.mark.skipif(not shutil.which("zsh"), reason="没有 zsh")
+@pytest.mark.parametrize("line, groups", [("doc ", cli.GROUPS), *((f"doc {c} ", g) for c, g in cli.ACTION_GROUPS.items())])
+def test_tab_lists_commands_under_their_group(line, groups, tmp_path):
+    seen = tab(line, tmp_path)
+    lines = [x.rstrip() for x in seen.splitlines()]
+    rows = [m.group(1) for x in lines if (m := re.match(r"([a-z]+) +-- ", x)) or (m := re.fullmatch(f"({'|'.join(groups)})", x))]
+    assert rows == [x for title, names in groups.items() for x in (title, *names)], seen
+    assert len({x.index(" -- ") for x in lines if re.match(r"[a-z]+ +-- ", x)}) == 1, seen  # 各组的说明对齐在同一列

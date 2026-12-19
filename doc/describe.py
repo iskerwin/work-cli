@@ -193,10 +193,17 @@ def completion(top: argparse.ArgumentParser) -> str:
             func([*path, name], sub)
         out.append(f"{'_'.join(['_doc', *(['cmd'] if path else []), *path])}() {{")
         if kids:
-            level = [q(f"{name}:{text}") for name, (text, _) in kids.items()]
+            groups = cli.ACTION_GROUPS.get(" ".join(path), {"动作": tuple(kids)}) if path else cli.GROUPS
+            # 自己排版：_describe 每组各自对齐，组间会错开。local-ordered 是 dotfiles 里 fzf-tab 不重排的上下文
+            wide = max(map(len, kids))
+            level = ['    local curcontext="${curcontext%:*}:local-ordered" ret=1', "    local -a found labels"]
+            for title, names in groups.items():
+                level += [f"    found=( {' '.join(names)} )", f"    labels=( {' '.join(q(f'{name:<{wide}}  -- {kids[name][0]}') for name in names)} )",
+                          f"    compadd -V {q(title)} -X {q(title)} -l -d labels -a found && ret=0"]
             flags = " ".join(q(f"{o}[{esc(x.help)}]") for x in p._actions for o in x.option_strings)
-            out.extend([f"  local -a commands=( {' '.join(level)} )", "  if (( CURRENT == 2 )); then", f"    _describe -t commands {'动作' if path else '命令'} commands",
-                        f"    [[ $PREFIX == -* ]] && _arguments {flags}", "    return", "  fi", "  local cmd=$words[2]", "  shift words; (( CURRENT-- ))",
+            out.extend(["  if (( CURRENT == 2 )); then", *level,
+                        f"    [[ $PREFIX == -* ]] && _arguments {flags} && ret=0",
+                        "    return ret", "  fi", "  local cmd=$words[2]", "  shift words; (( CURRENT-- ))",
                         "  case $cmd in", *[f"    {name}) {'_'.join(['_doc_cmd', *path, name])} ;;" for name in kids], "  esac", "}"])
             return
         specs = []

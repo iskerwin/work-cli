@@ -203,11 +203,17 @@ _doc_cmd_template_rollback() {
     '(--version)--version[改用哪一版（不删除其他版本）]:版本: '
 }
 _doc_cmd_template() {
-  local -a commands=( 'list:列出通用和私有模板' 'show:查看模板的版本和变量' 'add:从代表文件存一份私有模板' 'compare:比较两个版本' 'preview:另存一份用来预览' 'rollback:改用旧版本' )
   if (( CURRENT == 2 )); then
-    _describe -t commands 动作 commands
-    [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--json[输出 JSON]'
-    return
+    local curcontext="${curcontext%:*}:local-ordered" ret=1
+    local -a found labels
+    found=( list show compare preview )
+    labels=( 'list      -- 列出通用和私有模板' 'show      -- 查看模板的版本和变量' 'compare   -- 比较两个版本' 'preview   -- 另存一份用来预览' )
+    compadd -V '模板查询' -X '模板查询' -l -d labels -a found && ret=0
+    found=( add rollback )
+    labels=( 'add       -- 从代表文件存一份私有模板' 'rollback  -- 改用旧版本' )
+    compadd -V '版本维护' -X '版本维护' -l -d labels -a found && ret=0
+    [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--json[输出 JSON]' && ret=0
+    return ret
   fi
   local cmd=$words[2]
   shift words; (( CURRENT-- ))
@@ -320,11 +326,20 @@ _doc_cmd_quote_expand() {
     '(-o --out)--out[存成 JSON（不含价格）]:文件:_files'
 }
 _doc_cmd_quote() {
-  local -a commands=( 'new:新建报价，可从客户清单、底价单或 stock 测算导入' 'show:查看明细、成本、毛利和提醒' 'edit:修改明细、系数、安装、折扣、目标总价等' 'sync:合并底价单和报价单里的手工改动' 'compare:比较两个版本或两份报价' 'price:查询进价历史，或导入供应商报价' 'expand:按份数展开成物料清单，给 stock 用' )
   if (( CURRENT == 2 )); then
-    _describe -t commands 动作 commands
-    [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--json[输出 JSON]'
-    return
+    local curcontext="${curcontext%:*}:local-ordered" ret=1
+    local -a found labels
+    found=( new edit sync )
+    labels=( 'new      -- 新建报价，可从客户清单、底价单或 stock 测算导入' 'edit     -- 修改明细、系数、安装、折扣、目标总价等' 'sync     -- 合并底价单和报价单里的手工改动' )
+    compadd -V '报价编制' -X '报价编制' -l -d labels -a found && ret=0
+    found=( show compare price )
+    labels=( 'show     -- 查看明细、成本、毛利和提醒' 'compare  -- 比较两个版本或两份报价' 'price    -- 查询进价历史，或导入供应商报价' )
+    compadd -V '查询比价' -X '查询比价' -l -d labels -a found && ret=0
+    found=( expand )
+    labels=( 'expand   -- 按份数展开成物料清单，给 stock 用' )
+    compadd -V '物料清单' -X '物料清单' -l -d labels -a found && ret=0
+    [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--json[输出 JSON]' && ret=0
+    return ret
   fi
   local cmd=$words[2]
   shift words; (( CURRENT-- ))
@@ -444,11 +459,20 @@ _doc_cmd_contract_remind() {
     '(--json)--json[输出 JSON]'
 }
 _doc_cmd_contract() {
-  local -a commands=( 'new:起草合同' 'show:查看合同内容和状态' 'edit:修改条款、角色和要填的内容' 'compare:比较两份合同并列出重要差异' 'review:核对一份合同有没有填全、写法对不对' 'sign:登记双方签署件' 'state:修改合同状态' 'link:关联报价、补充协议等' 'remind:列出到期和久未签署的合同' )
   if (( CURRENT == 2 )); then
-    _describe -t commands 动作 commands
-    [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--json[输出 JSON]'
-    return
+    local curcontext="${curcontext%:*}:local-ordered" ret=1
+    local -a found labels
+    found=( new edit )
+    labels=( 'new      -- 起草合同' 'edit     -- 修改条款、角色和要填的内容' )
+    compadd -V '合同起草' -X '合同起草' -l -d labels -a found && ret=0
+    found=( show compare review )
+    labels=( 'show     -- 查看合同内容和状态' 'compare  -- 比较两份合同并列出重要差异' 'review   -- 核对一份合同有没有填全、写法对不对' )
+    compadd -V '审阅比对' -X '审阅比对' -l -d labels -a found && ret=0
+    found=( sign state link remind )
+    labels=( 'sign     -- 登记双方签署件' 'state    -- 修改合同状态' 'link     -- 关联报价、补充协议等' 'remind   -- 列出到期和久未签署的合同' )
+    compadd -V '签署履约' -X '签署履约' -l -d labels -a found && ret=0
+    [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--json[输出 JSON]' && ret=0
+    return ret
   fi
   local cmd=$words[2]
   shift words; (( CURRENT-- ))
@@ -523,11 +547,14 @@ _doc_cmd_bundle_save() {
     '*--remove[去掉一项（可重复）]:文件:_files'
 }
 _doc_cmd_bundle() {
-  local -a commands=( 'show:查看组合里有哪些文件' 'check:列出项目缺哪些文件' 'make:补齐缺的草稿，更新没改过的草稿' 'save:把调整后的组合存成自己的' )
   if (( CURRENT == 2 )); then
-    _describe -t commands 动作 commands
-    [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--json[输出 JSON]'
-    return
+    local curcontext="${curcontext%:*}:local-ordered" ret=1
+    local -a found labels
+    found=( show check make save )
+    labels=( 'show   -- 查看组合里有哪些文件' 'check  -- 列出项目缺哪些文件' 'make   -- 补齐缺的草稿，更新没改过的草稿' 'save   -- 把调整后的组合存成自己的' )
+    compadd -V '动作' -X '动作' -l -d labels -a found && ret=0
+    [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--json[输出 JSON]' && ret=0
+    return ret
   fi
   local cmd=$words[2]
   shift words; (( CURRENT-- ))
@@ -659,11 +686,20 @@ _doc_cmd_config_restore() {
     ':文件:_files'
 }
 _doc_cmd_config() {
-  local -a commands=( 'show:查看全部设置和位置' 'set:修改设置' 'base:管理共享基础资料' 'secret:管理钥匙串里的凭据' 'backup:备份档案库' 'restore:从备份恢复档案库' )
   if (( CURRENT == 2 )); then
-    _describe -t commands 动作 commands
-    [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--json[输出 JSON]'
-    return
+    local curcontext="${curcontext%:*}:local-ordered" ret=1
+    local -a found labels
+    found=( show set )
+    labels=( 'show     -- 查看全部设置和位置' 'set      -- 修改设置' )
+    compadd -V '系统设置' -X '系统设置' -l -d labels -a found && ret=0
+    found=( base secret )
+    labels=( 'base     -- 管理共享基础资料' 'secret   -- 管理钥匙串里的凭据' )
+    compadd -V '资料与凭据' -X '资料与凭据' -l -d labels -a found && ret=0
+    found=( backup restore )
+    labels=( 'backup   -- 备份档案库' 'restore  -- 从备份恢复档案库' )
+    compadd -V '备份恢复' -X '备份恢复' -l -d labels -a found && ret=0
+    [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--json[输出 JSON]' && ret=0
+    return ret
   fi
   local cmd=$words[2]
   shift words; (( CURRENT-- ))
@@ -748,11 +784,26 @@ _doc_cmd_form() {
     '(--sheet)--sheet[指定工作表]:工作表: '
 }
 _doc() {
-  local -a commands=( 'list:列出模板或档案' 'show:查看模板规则或档案详情' 'new:让模型按模板做一份文档' 'ask:让模型处理手头的文件（如检查合同、整理表格）' 'edit:修改档案的标题、状态、到期等' 'template:管理通用和私有模板' 'quote:制作、议价和合并报价' 'contract:起草、比较和登记合同' 'bundle:按项目类型和阶段准备资料' 'check:分级检查 Word、Excel 和 PDF' 'convert:转换格式，处理 PDF 和图片' 'finalize:生成定稿文件（有严重问题不生成，不发送）' 'adopt:登记历史文件，找回移动过的文件' 'config:查看设置，管理基础资料、凭据和备份' 'history:查看操作历史' 'undo:撤销操作（后面又改过的不撤）' 'use:将空白模板复制到项目' 'fill:按数据填好一份模板' 'restyle:统一 Word 文档的样式' 'form:将 Excel 清单转为 Word 验收单' )
   if (( CURRENT == 2 )); then
-    _describe -t commands 命令 commands
-    [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--json[输出 JSON]'
-    return
+    local curcontext="${curcontext%:*}:local-ordered" ret=1
+    local -a found labels
+    found=( list show edit adopt bundle )
+    labels=( 'list      -- 列出模板或档案' 'show      -- 查看模板规则或档案详情' 'edit      -- 修改档案的标题、状态、到期等' 'adopt     -- 登记历史文件，找回移动过的文件' 'bundle    -- 按项目类型和阶段准备资料' )
+    compadd -V '文档管理' -X '文档管理' -l -d labels -a found && ret=0
+    found=( quote contract use fill form new ask )
+    labels=( 'quote     -- 制作、议价和合并报价' 'contract  -- 起草、比较和登记合同' 'use       -- 将空白模板复制到项目' 'fill      -- 按数据填好一份模板' 'form      -- 将 Excel 清单转为 Word 验收单' 'new       -- 让模型按模板做一份文档' 'ask       -- 让模型处理手头的文件（如检查合同、整理表格）' )
+    compadd -V '文档编制' -X '文档编制' -l -d labels -a found && ret=0
+    found=( check restyle convert finalize )
+    labels=( 'check     -- 分级检查 Word、Excel 和 PDF' 'restyle   -- 统一 Word 文档的样式' 'convert   -- 转换格式，处理 PDF 和图片' 'finalize  -- 生成定稿文件（有严重问题不生成，不发送）' )
+    compadd -V '审核定稿' -X '审核定稿' -l -d labels -a found && ret=0
+    found=( template config )
+    labels=( 'template  -- 管理通用和私有模板' 'config    -- 查看设置，管理基础资料、凭据和备份' )
+    compadd -V '模板与设置' -X '模板与设置' -l -d labels -a found && ret=0
+    found=( history undo )
+    labels=( 'history   -- 查看操作历史' 'undo      -- 撤销操作（后面又改过的不撤）' )
+    compadd -V '操作记录' -X '操作记录' -l -d labels -a found && ret=0
+    [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--json[输出 JSON]' && ret=0
+    return ret
   fi
   local cmd=$words[2]
   shift words; (( CURRENT-- ))
