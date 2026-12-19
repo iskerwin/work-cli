@@ -1,0 +1,22 @@
+name: test
+on: [push, pull_request]
+jobs:
+  test:
+    # the tool relies on macOS (hdiutil, Vision OCR, swiftc and its file APIs), so the tests run there
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - run: brew install fzf
+      - run: uv sync --frozen
+      - run: uv run pytest -q
+  ui-fallback:
+    # device/ui-fallback.zsh MUST be an unchanged copy of the latest zsh-ui release's ui-fallback.zsh.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: device/ui-fallback.zsh matches zsh-ui
+        run: |
+          tag=$(git ls-remote --tags --refs --sort=-v:refname https://github.com/iskerwin/zsh-ui 'v*' | head -1 | sed 's|.*refs/tags/||')
+          curl -fsSL "https://raw.githubusercontent.com/iskerwin/zsh-ui/$tag/ui-fallback.zsh" | diff -u - device/ui-fallback.zsh
