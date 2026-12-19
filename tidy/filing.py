@@ -96,16 +96,17 @@ def _inbox(cfg: Config, p: Path, now: float, twins: dict[Path, Path], out: Found
     if p.name.startswith(junk.LOCK) and not junk.stale(p, now):
         return
     if why := junk.leftover(p, True, now):
-        _clean(p, why, out)
+        _clean(p, why, out, {"leftover": why, "inbox": True})
+        return
+    if p.is_file() and p.suffix.lower() in MAC_INSTALLER:
+        _clean(p, "Mac 安装包，装好就不用留", out, {"installer": True})
         return
     if p in twins:
-        _clean(p, f"和 {short(cfg, twins[p])} 内容完全相同", out)
+        _clean(p, f"和 {short(cfg, twins[p])} 内容完全相同", out, {"twin": str(twins[p])})
         return
     ext, shots = p.suffix.lower(), cfg.places["screenshots"]
     installers = cfg.places["installers"]
-    if p.is_file() and ext in MAC_INSTALLER:
-        _clean(p, "Mac 安装包，装好就不用留", out)
-    elif p.is_file() and (ext in WIN_INSTALLER or (ext in ARCHIVE and INSTALLER_ZIP.search(p.stem))):
+    if p.is_file() and (ext in WIN_INSTALLER or (ext in ARCHIVE and INSTALLER_ZIP.search(p.stem))):
         out.asks.append((p, "Windows 或便携版安装包，要长期留吗？", installers / p.name if installers.is_dir() else None))
     elif p.is_file() and SCREENSHOT.match(protect.nfc(p.name)) and shots.is_dir():
         _place(cfg, p, shots / month(p) / p.name, "截图按月归档", out)
@@ -117,8 +118,24 @@ def _inbox(cfg: Config, p: Path, now: float, twins: dict[Path, Path], out: Found
         out.asks.append((p, *classify(cfg, p)))
 
 
-def _clean(p: Path, why: str, out: Found) -> None:
-    out.clean.append(journal.moving(p, Path("隔离区") / p.name, note=why))
+def _clean(p: Path, why: str, out: Found, basis: dict) -> None:
+    it = journal.moving(p, Path("隔离区") / p.name, note=why)
+    it.basis = basis
+    out.clean.append(it)
+
+
+def unfounded(p: Path, basis: dict, leaving: list[Path]) -> str:
+    """清理 p 的依据现在为什么站不住；还成立是空的。leaving 是这一次要移到隔离区的全部文件。"""
+    if "twin" in basis:
+        keep = Path(basis["twin"])
+        if any(keep == x or keep.is_relative_to(x) for x in leaving):
+            return f"要留下的那份也在这次移走的里面：{keep}"
+        return f"要留下的那份{why}：{keep}" if (why := paths.not_twin(p, keep)) else ""
+    if "leftover" in basis:
+        return "" if junk.leftover(p, basis["inbox"], time.time()) == basis["leftover"] else f"清理的依据不再成立（{basis['leftover']}）"
+    if basis.get("installer"):
+        return ""
+    return "方案里没有记下清理的依据，用 --new 重新分析"
 
 
 def _place(cfg: Config, p: Path, dst: Path, why: str, out: Found) -> None:
@@ -229,7 +246,7 @@ def _filed(cfg: Config, s: Scope, since: float | None, now: float, quiet: set, o
             out.looked += 1
             if n.startswith(junk.LOCK):
                 if (why := junk.leftover(p, False, now)) and not protect.guard(cfg, p):
-                    _clean(p, why, out)
+                    _clean(p, why, out, {"leftover": why, "inbox": False})
                 continue
             got = protect.guard(cfg, p)
             if got and (got.hard or loose):
@@ -262,7 +279,7 @@ class Row:
     src: Path
     dst: Path
     reason: str
-    was: dict
+    was: dict  # 预览时的样子；清理的还有依据（basis）
     status: str
 
 
@@ -273,7 +290,8 @@ def save(cfg: Config, scopes: list[Scope], found: Found) -> None:
         con.execute("DELETE FROM plan")
         for n, (kind, it) in enumerate([*((MOVE, i) for i in found.moves), *((CLEAN, i) for i in found.clean)], 1):
             con.execute("INSERT INTO plan (n, kind, src, dst, reason, fp) VALUES (?, ?, ?, ?, ?, ?)",
-                        (n, kind, str(it.src), "" if kind == CLEAN else str(it.dst), it.note, json.dumps(it.moves[0].was)))
+                        (n, kind, str(it.src), "" if kind == CLEAN else str(it.dst), it.note,
+                         json.dumps(it.moves[0].was | ({"basis": it.basis} if kind == CLEAN else {}), ensure_ascii=False)))
         store.put(con, "plan_at", store.now())
         store.put(con, "plan_scopes", names_)
         for p, why, dst in found.asks:
@@ -295,17 +313,22 @@ def current(scopes: list[Scope] | None = None) -> list[Row]:
             for r in store.rows("SELECT n, kind, src, dst, reason, fp, status FROM plan WHERE status = '待执行' ORDER BY n")]
 
 
-def state(row: Row) -> str:
-    """方案里这一项现在还作不作数：空的是可以执行，否则是原因。"""
-    return f"方案生成后{why}" if (why := paths.changed(row.src, row.was)) else ""
+def state(row: Row, leaving: list[Path]) -> str:
+    """方案里这一项现在还作不作数：空的是可以执行，否则是原因。执行时在锁里还会再核实一遍。"""
+    if why := paths.changed(row.src, row.was):
+        return f"方案生成后{why}"
+    return unfounded(row.src, row.was.get("basis") or {}, leaving) if row.kind == CLEAN else ""
 
 
 def item(row: Row) -> journal.Item:
-    return journal.Item([journal.Step("move", str(quarantine(row.src) if row.kind == CLEAN else row.dst), str(row.src), row.was)], row.n, row.reason)
+    was = {k: v for k, v in row.was.items() if k != "basis"}
+    if row.kind == CLEAN:
+        return journal.Item([journal.Step("move", str(quarantine(row.src)), str(row.src), was)], row.n, row.reason, row.was.get("basis") or {})
+    return journal.Item([journal.Step("move", str(row.dst), str(row.src), was)], row.n, row.reason)
 
 
-def recheck(cfg: Config, it: journal.Item, *, explicit: bool = False) -> str:
-    """动手前再看一遍：来源还能不能动，目标还行不行。explicit 是用户指名要动的，只挡 hard。"""
+def recheck(cfg: Config, it: journal.Item, *, explicit: bool = False, leaving: list[Path] = ()) -> str:
+    """动手前再看一遍：来源还能不能动，目标还行不行，清理的依据还在不在。explicit 是用户指名要动的，只挡 hard。"""
     store_dir = paths.real_dir(config.state_dir())
     for s in it.moves:
         src, dst = Path(s.source), Path(s.path)
@@ -316,7 +339,7 @@ def recheck(cfg: Config, it: journal.Item, *, explicit: bool = False) -> str:
                 return "隔离区在另一个卷上，不移动"
         elif why := target(cfg, src, dst):
             return why
-    return ""
+    return unfounded(it.src, it.basis, leaving) if it.basis is not None else ""
 
 
 def crosses(cfg: Config, src: Path, dst: Path) -> str:

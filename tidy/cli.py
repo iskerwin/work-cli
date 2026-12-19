@@ -118,10 +118,12 @@ def carry_out(a, cfg: Config, title: str, items: list[journal.Item], scopes: lis
                         store.decide(con, it.src.name, it.dst.parent, "rule" if it.note.startswith("规则「") else source, op)
         done(op, ok)
 
-    op, ok, bad = journal.apply(title, journal.with_folders(items), [str(s.path) for s in scopes], lambda it: filing.recheck(cfg, it, explicit=explicit), after)
+    leaving = [it.src for it in items if it.basis is not None]
+    op, ok, bad = journal.apply(title, journal.with_folders(items), [str(s.path) for s in scopes],
+                                lambda it: filing.recheck(cfg, it, explicit=explicit, leaving=leaving), after)
     hints = external.after(cfg, [p for it in ok for p in (it.src, it.dst)]) if ok else []
     if a.json:
-        dump(data | {"已执行": bool(ok), "操作": op, "完成": [it.n for it in ok], "没做": [{"编号": it.n, "文件": str(it.src), "原因": why} for it, why in bad], "提示": hints})
+        dump(data | {"已执行": bool(ok), "操作": op, "完成": sorted(it.n for it in ok), "没做": [{"编号": it.n, "文件": str(it.src), "原因": why} for it, why in bad], "提示": hints})
     else:
         for it, why in bad:
             out(f"✗ {it.src.name}：{why}", err=True)
@@ -218,16 +220,13 @@ def dupes_away(a, cfg: Config, scopes: list[Scope]) -> int:
             raise TidyError(f"没有找到和它内容相同、会留下来的另一份：{p}")
         pairs.append(keep)
         items.append(journal.moving(p, filing.quarantine(p), n, "重复"))
+        items[-1].basis = {"twin": str(keep)}
     data = {"范围": where(scopes), "改动": [row(i) | {"留下": str(k)} for i, k in zip(items, pairs)]}
     if not a.json:
         for i, k in zip(items, pairs):
             out(f"  {tilde(i.src)} → 隔离区（留下 {tilde(k)}）")
     if not agree(a, f"把这 {len(items)} 个移到隔离区？"):
         return refuse(a, data)
-    kept = {i.n: (k, paths.fingerprint(k)) for i, k in zip(items, pairs)}
-    for i, k in zip(items, pairs):  # 确认期间留下的那份也可能变
-        if kept[i.n][1].get("sha") != i.moves[0].was.get("sha"):
-            raise TidyError(f"要留下的那份刚改过，内容不再相同：{k}")
     return carry_out(a, cfg, "隔离重复文件", items, scopes, data, explicit=True)
 
 
@@ -297,7 +296,8 @@ def cmd_sort(a) -> int:
     picked = [r for r in rows if not a.only or r.n in a.only]
     if a.only and not a.quarantine and (bad := [r.n for r in picked if r.kind == filing.CLEAN]):
         raise TidyError(f"编号 {'、'.join(map(str, bad))} 是清理建议，要移到隔离区得加 --quarantine")
-    why = {r.n: filing.state(r) for r in picked}
+    leaving = [r.src for r in picked if r.kind == filing.CLEAN] if a.quarantine else []
+    why = {r.n: filing.state(r, leaving) for r in picked}
     todo = [r for r in picked if not why[r.n] and (r.kind == filing.MOVE or a.quarantine)]
     show = lambda r: {"编号": r.n, "文件": str(r.src), "目标": "隔离区" if r.kind == filing.CLEAN else str(r.dst), "原因": r.reason, "失效": why[r.n]}  # noqa: E731
     data = {"范围": where(scopes), "沿用上次方案": reused, "归位": [show(r) for r in picked if r.kind == filing.MOVE], "清理": [show(r) for r in picked if r.kind == filing.CLEAN],
@@ -330,6 +330,7 @@ def cmd_sort(a) -> int:
         return 1 if stale and not a.dry_run else 0
     if not agree(a, f"移动这 {len(todo)} 个？"):
         return refuse(a, data)
+    todo.sort(key=lambda r: r.kind != filing.CLEAN)  # 先清理：要留下的那份还在原处才核实得了，之后它可以归位
     code = carry_out(a, cfg, "整理归位", [filing.item(r) for r in todo], scopes, data, source="plan", done=lambda _, ok: filing.finish([i.n for i in ok]))
     return code or (1 if stale else 0)
 

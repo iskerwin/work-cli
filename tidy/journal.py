@@ -30,6 +30,7 @@ class Item:
     steps: list[Step]
     n: int = 0  # 方案里的编号
     note: str = ""
+    basis: dict | None = None  # 清理的依据，动手前重新核实；None 是用户直接指定的，不需要依据
 
     @property
     def src(self) -> Path:

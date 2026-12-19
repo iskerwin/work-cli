@@ -140,6 +140,22 @@ def changed(p: Path, was: dict) -> str:
     return ""
 
 
+def not_twin(p: Path, keep: Path) -> str:
+    """现在就读两份内容比一遍：keep 为什么不能算 p 的另一份；能算是空的。不用指纹：大文件的指纹里没有内容。"""
+    try:
+        a, b = os.lstat(p), os.lstat(keep)
+        if not stat.S_ISREG(b.st_mode) or real_dir(keep.parent) != keep.parent:
+            return "不再是普通文件"
+        if (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino):
+            return "和它是同一个文件"
+        if a.st_size != b.st_size or digest(p) != digest(keep):
+            return "内容不再相同"
+        now = os.lstat(keep)
+        return "" if (now.st_ino, now.st_size, now.st_mtime_ns) == (b.st_ino, b.st_size, b.st_mtime_ns) else "正在改动"
+    except (OSError, TidyError):
+        return "已不在或读不了"
+
+
 # ── 改文件 ────────────────────────────────────────
 
 def _folder(p: Path) -> int:
