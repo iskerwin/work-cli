@@ -85,7 +85,7 @@ def scan(a, folder: Path, project: Path, rows, state, cfg, options) -> list[dict
         print(f'将把 {len(changed)} 张照片（缩到 {photos.SIDE} 像素）发送给 {channel} 识别：{"、".join(changed[:6])}'
               + ('……' if len(changed) > 6 else ''))
         if getattr(a, 'dry_run', False):
-            print('（只看，没发送照片；预览只做本地预检）')
+            print('（仅预览，没发送照片；预览只做本地预检）')
             return None
         if not ui.go(a, f'发送 {len(changed)} 张照片给 {channel}'):
             return None
@@ -142,7 +142,9 @@ def records_flow(a, export: bool = False) -> int:
     if not editing:
         rows = scan(a, folder, project, rows, state, cfg, {k: v for k, v in options.items() if k != platform.PROJECT})
         if rows is None:
-            return 0
+            if a.json:
+                ui.dump({'已执行': False})
+            return ui.stopped(a)
     elif not previous:
         raise DeviceError('请先执行 device scan')
     if not rows:

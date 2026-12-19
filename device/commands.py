@@ -1074,6 +1074,12 @@ def cmd_history(a) -> int:
 def cmd_undo(a) -> int:
     op = journal.find(a.编号 or '')
     why = journal.conflicts(op)
+    if a.json:
+        done = a.yes and not a.dry_run and not why
+        if done:
+            journal.undo(op)
+        ui.dump({'编号': op['id'], '操作': op['title'], '冲突': why, '已撤销': done})
+        return 2 if why else 0 if done else ui.stopped(a)
     print(f'撤销 {op["id"]}  {op["title"]}')
     for s in reversed(op['steps']):
         if s['kind'] != 'external':
@@ -1081,7 +1087,7 @@ def cmd_undo(a) -> int:
     if why:
         raise DeviceError('不能撤销：\n  ' + '\n  '.join(why))
     if not ui.go(a, '撤销'):
-        return 0
+        return ui.stopped(a)
     journal.undo(op)
     print('✓ 已撤销')
     return 0
@@ -1185,6 +1191,8 @@ def export_list(a) -> int:
 
 
 def platform_import(a) -> int:
+    if not a.来源:
+        raise DeviceError('还要输入 <来源>：照片目录、入库表或待确认清单')
     source = a.来源.expanduser().resolve()
     if source.name == platform.NAME and (source.parent / rec.NAME).is_file():
         source = source.parent

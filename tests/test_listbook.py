@@ -230,7 +230,7 @@ def test_dry_run_writes_nothing(listed, capsys):
     before = path.read_bytes()
     one = ident(listed, ONE['IMEI码'])
     code, out = run('edit', listed, '--device', one, '--set', '备注=x', '-n', capsys=capsys)
-    assert code == 0 and '只看' in out and path.read_bytes() == before
+    assert code == 0 and '仅预览' in out and path.read_bytes() == before
 
 
 def test_material_return_is_its_own_handover_record(listed):

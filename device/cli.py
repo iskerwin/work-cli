@@ -1,15 +1,17 @@
 """device 命令行：正式命令 list show add edit scan point install platform accept service backup check ledger adopt config
 history undo；desk 时期的命令和中文别名照常可用（换成正式命令执行）。
 
-不带参数在终端里进入选择界面；会改文件的命令先预览，-y 直接执行，-n 只看。"""
+不带参数在终端里进入选择界面；会改文件的命令先预览，-y 直接执行，-n 仅预览。"""
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import re
 import sys
 from pathlib import Path
 
-from . import DeviceError, commands as cmds, batchflow, index, listbook as lb, rules, ui
+from . import DeviceError, commands as cmds, batchflow, describe, home, index, listbook as lb, rules, ui
 
 COMMANDS = {
     'list': '列出设备，或目录里的表格', 'show': '查看设备或项目的详情和履历', 'add': '登记设备、批量设备、材料、点位或合同项',
@@ -136,15 +138,20 @@ def parser() -> Parser:
     write = argparse.ArgumentParser(add_help=False)
     write.add_argument('-y', '--yes', action='store_true', help='跳过确认，直接执行')
     write.add_argument('-n', '--dry-run', action='store_true', help='仅预览改动，不执行')
-    top = Parser(prog='device', parents=[common], description='device：智慧消防及弱电智能化设备，从安装照片到验收和维护',
-                 epilog='不带参数在终端里进入选择界面。会改文件的命令先列出预览：终端里问一句，-y 直接执行，-n 只看；\n'
-                        '不在终端又没有 -y 时不执行。退出码：0 完成或只看，1 有冲突或待处理，2 出错，130 取消。\n'
+    groups = '\n\n'.join(f'{g}\n' + '\n'.join(f'  device {ui.pad(n, 10)}{COMMANDS[n]}' for n in names) for g, names in GROUPS)
+    top = Parser(prog='device', parents=[common], usage='device [<命令>] [-h] [--root 目录] [--json]',
+                 description='device：智慧消防及弱电智能化设备，从安装照片到验收和维护\n\n'
+                             f'  device           打开选择界面（非交互时显示现状和下一步）\n\n{groups}',
+                 epilog=describe.shown('') + '\n\n会改文件的命令先列出预览，确认后执行；-n 仅预览，-y 跳过确认（检查照做）。\n'
+                        '退出码：0 完成或仅预览，1 有待处理事项或冲突，2 出错，3 没有执行（没有确认，或非交互时缺 -y），130 中断。\n\n'
+                        'device <命令> -h 查看每个命令的用法。\n'
                         'desk 时期的 batch、import、collect、split、change、points、status 和中文别名照常可用。\n'
-                        '--describe、--describe-commands 供 can 读取，--print-completion 输出 zsh 补全。')
-    sub = top.add_subparsers(dest='command', metavar='<命令>', title='命令', parser_class=Parser)
+                        '--describe、--describe-commands 供 can 读取，--print-completion zsh 输出 zsh 补全（zsh 可省略）。')
+    sub = top.add_subparsers(dest='command', metavar='<命令>', help=argparse.SUPPRESS, parser_class=Parser)
 
     def cmd(name, *parents, run=None):
-        c = sub.add_parser(name, help=COMMANDS[name], description=f'device {name}：{COMMANDS[name]}', parents=[common, *parents])
+        c = sub.add_parser(name, help=COMMANDS[name], description=f'device {name}：{COMMANDS[name]}', parents=[common, *parents],
+                           epilog=describe.shown(name))
         c.set_defaults(run=run or getattr(cmds, f'cmd_{name}'))
         return c
 
@@ -345,6 +352,19 @@ def translate(argv: list[str]) -> list[str]:
     return argv
 
 
+def run_json(a) -> int:
+    """标准输出只留 JSON，过程说明改到标准错误；命令没有 JSON 结果时照旧输出文字。"""
+    said, ui.documents = io.StringIO(), []
+    try:
+        with contextlib.redirect_stdout(said):
+            return a.run(a) or 0
+    finally:
+        found, ui.documents = ui.documents, None
+        print(said.getvalue(), end='', file=sys.stderr if found else sys.stdout)
+        for text in found:
+            print(text)
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     try:
@@ -353,12 +373,8 @@ def main(argv: list[str] | None = None) -> int:
 
             return tui.helper(argv[1:])
         if argv[:1] == ['_complete']:
-            from . import describe
-
             return describe.complete(argv[1:])
-        if argv in (['--describe'], ['--describe-commands'], ['--print-completion']):
-            from . import describe
-
+        if argv in (['--describe'], ['--describe-commands'], ['--print-completion'], ['--print-completion', 'zsh']):
             describe.emit(argv[0], parser())
             return 0
         argv = translate(argv)
@@ -366,14 +382,16 @@ def main(argv: list[str] | None = None) -> int:
         for key, value in (('root', None), ('json', False), ('yes', False), ('dry_run', False)):
             if not hasattr(a, key):
                 setattr(a, key, value)
+        index.preview = a.dry_run
         if a.command is None:
-            if not ui.tty():
-                parser().print_help()
+            now = home.status(a.root)
+            if a.json or not ui.tty() or not now['已配置']:
+                ui.dump(now) if a.json else print(home.text(now))
                 return 0
             from . import tui
 
             return tui.run(a)
-        return a.run(a) or 0
+        return run_json(a) if a.json else a.run(a) or 0
     except DeviceError as e:
         if '--json' in argv:
             ui.dump({'错误': str(e)})

@@ -31,17 +31,53 @@ class Entry:
         return self.project.parent.parent.name
 
 
+preview = False  # 仅预览（-n）时为真：索引只在内存里更新
+
+
+def _schema(db: sqlite3.Connection) -> None:
+    if db.execute('PRAGMA user_version').fetchone()[0] != VERSION:
+        db.executescript(f'DROP TABLE IF EXISTS lists; DROP TABLE IF EXISTS devices;'
+                         f'CREATE TABLE lists (path TEXT PRIMARY KEY, project TEXT, hash TEXT, problem TEXT);'
+                         f'CREATE TABLE devices (id TEXT, path TEXT, project TEXT, data TEXT);'
+                         f'PRAGMA user_version={VERSION};')
+
+
+def _copy() -> sqlite3.Connection | None:
+    """现有索引的内存副本，不碰磁盘上的；没有或读不出时为 None。"""
+    path, db = paths.state_dir() / 'index.sqlite', sqlite3.connect(':memory:')
+    try:
+        with closing(sqlite3.connect(f'{path.absolute().as_uri()}?mode=ro', uri=True, timeout=10)) as disk:
+            disk.backup(db)
+        if db.execute('PRAGMA user_version').fetchone()[0] == VERSION:
+            return db
+    except sqlite3.Error:
+        pass
+    db.close()
+    return None
+
+
+def saved(root: Path) -> tuple[list[Entry], list[str]] | None:
+    """上次检查的 (设备, 读不出的清单)，不重新扫描；这个根目录还没检查过时为 None。"""
+    if (db := _copy()) is None:
+        return None
+    with closing(db):
+        lists = [(p, problem) for p, problem in db.execute('SELECT path, problem FROM lists') if root in Path(p).parents]
+        entries = [Entry(Path(project), Path(p), json.loads(data)) for p, project, data in db.execute('SELECT path, project, data FROM devices')
+                   if root in Path(p).parents]
+    return (entries, [problem for _, problem in lists if problem]) if lists else None
+
+
 def _connect() -> sqlite3.Connection:
+    if preview:
+        db = _copy() or sqlite3.connect(':memory:')
+        _schema(db)
+        return db
     path = paths.state_dir() / 'index.sqlite'
     path.parent.mkdir(parents=True, exist_ok=True)
     for again in (False, True):
         db = sqlite3.connect(path, timeout=10)
         try:
-            if db.execute('PRAGMA user_version').fetchone()[0] != VERSION:
-                db.executescript(f'DROP TABLE IF EXISTS lists; DROP TABLE IF EXISTS devices;'
-                                 f'CREATE TABLE lists (path TEXT PRIMARY KEY, project TEXT, hash TEXT, problem TEXT);'
-                                 f'CREATE TABLE devices (id TEXT, path TEXT, project TEXT, data TEXT);'
-                                 f'PRAGMA user_version={VERSION};')
+            _schema(db)
             return db
         except sqlite3.DatabaseError:
             db.close()

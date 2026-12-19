@@ -91,7 +91,7 @@ def test_daily_platform_round_trip_from_the_menu(work, project, answers, vision)
 
 def test_declining_does_nothing(work, project, answers):
     answers += ['2', '1', '烟感', '', '', 'n']
-    assert tui.act('new-device', '', work) == 0
+    assert tui.act('new-device', '', work) == ui.NOT_RUN
     assert not (project / lb.NAME).exists()
 
 
@@ -99,7 +99,21 @@ def test_numbered_menu_without_fzf(work, project, answers, monkeypatch, capsys):
     assert run('add', project, '--set', '设备类型=烟感', '-y') == 0
     answers += ['1', '1', 'q']  # 选第 1 台，动作 1（查看），退出
     assert tui.menu(work) == 0
-    assert '烟感' in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert '烟感' in out and '1 台设备，待入库 1' in out and '下一步  device list --view 待入库' in out
+
+
+def test_interrupting_one_action_returns_to_the_menu(work, project, monkeypatch, capsys):
+    steps = iter(['g', 'scan  x', KeyboardInterrupt, 'q'])
+
+    def reply(*_):
+        x = next(steps)
+        if x is KeyboardInterrupt:
+            raise x
+        return x
+    monkeypatch.setattr(builtins, 'input', reply)
+    monkeypatch.setattr(ui, 'choose', lambda *_: next(steps))
+    assert tui.menu(work) == 0 and '已取消' in capsys.readouterr().out
 
 
 def test_real_fzf_screen_opens_lists_devices_and_quits(work, project):
@@ -135,7 +149,7 @@ def test_real_fzf_screen_opens_lists_devices_and_quits(work, project):
 
     try:
         screen = read(6)
-        assert 'QATEST01' in screen and '待入库' in screen
+        assert 'QATEST01' in screen and '待入库' in screen and '1 台设备' in screen and '下一步' in screen
         os.write(fd, b'\x07')
         n = len(tui.GLOBAL_ACTS)
         assert f'{n}/{n}' in read(4)

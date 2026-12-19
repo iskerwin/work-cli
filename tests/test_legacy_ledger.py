@@ -128,7 +128,7 @@ def test_existing_output_is_never_replaced(exported):  # 旧：同名，及 test
 def test_export_writes_nothing_without_confirm(files):  # 旧：同名（不在终端、没有 -y）
     tmp, ledger, template = files
     r = run('batch', '--from', 'ledger', ledger, template, '-o', tmp / 'n.xlsx')
-    assert r.returncode == 0 and not (tmp / 'n.xlsx').exists() and '没执行' in r.stdout
+    assert r.returncode == 3 and not (tmp / 'n.xlsx').exists() and '没执行' in r.stdout  # 旧版退出 0，现在和其他工具统一成 3
 
 
 def test_names_follow_the_company_ledger_and_the_project_folder(work):  # 旧：同名（guide 的命名函数在 company、ledger 里）

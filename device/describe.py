@@ -28,7 +28,47 @@ TASKS = [
 MOVED = {"device batch": "device platform export", "device import": "device platform import", "device collect": "device ledger collect",
          "device split": "device ledger split", "device change": "device service", "device points": "device platform points",
          "device status": "device list"}
-READS = ("list", "show", "check", "history")
+# 命令 → (会改什么, 能不能用 device undo 撤销, 示例)。改什么：read 只读，new 新建文件，move 移动，rewrite 改写已有文件
+PLATFORM = {
+    "platform export": ("new,rewrite", True, ["device platform export ~/Work/甲公司/01_客户项目/广州_滨江大楼/安装照片 -n",
+                                              "device platform export 滨江大楼 --from list --ready -o ~/Desktop/入库表.xlsx"]),
+    "platform import": ("new,rewrite", True, ["device platform import ~/Desktop/安装照片 --all-success",
+                                              "device platform import ~/Desktop/入库表.xlsx --project 滨江大楼 --result ~/Desktop/平台结果.xlsx -n"]),
+    "platform points": ("new", True, ["device platform points --list",
+                                      "device platform points ~/Desktop/点位表.xls ~/Desktop/点位导入模版.xlsx --host 海湾-GST5000H -n"]),
+}
+LEDGER = {
+    "ledger export": ("new", True, ["device ledger export -o ~/Desktop/设备汇总.xlsx", "device ledger export --company 甲公司 -y"]),
+    "ledger collect": ("new", True, ["device ledger collect -n", "device ledger collect --company 甲公司 -y"]),
+    "ledger split": ("new,rewrite", True, ["device ledger split --company 甲公司 -n"]),
+}
+ABOUT = {
+    "": ("read", False, ["device", "device list --view 待入库", "device scan ~/Desktop/安装照片 --project ~/Work/甲公司/01_客户项目/广州_滨江大楼 -n",
+                         "device accept 滨江大楼 --style 安装"]),
+    "scan": ("new,rewrite", True, ["device scan ~/Desktop/安装照片 -n", "device scan ~/Desktop/安装照片 --model local --batch-name 一期"]),
+    "edit": ("rewrite", True, ["device edit 滨江大楼 --in 清单 --device SB-7K2M9QXA --set 安装位置=展厅", "device edit ~/Desktop/安装照片 --set 品牌=海湾 -n"]),
+    "install": ("rewrite", True, ["device install 滨江大楼 SB-7K2M9QXA 安装 --location 一层走廊", "device install 滨江大楼 '序列号 SN001' 移机 --location 二层机房 -n"]),
+    "platform": ("new,rewrite", True, [example for _, _, examples in PLATFORM.values() for example in examples]),
+    "list": ("read", False, ["device list", "device list 滨江大楼 --view 待验收", "device list --ident 'SN SN001' --json"]),
+    "show": ("read", False, ["device show SB-7K2M9QXA", "device show '序列号 SN001' --project 滨江大楼"]),
+    "add": ("new,rewrite", True, ["device add 滨江大楼 --set 设备类型=烟感 --set 设备序列号=SN001", "device add 滨江大楼 --kind 材料 --set 名称=RVV2*1.0 --set 数量=100 -y"]),
+    "point": ("new,rewrite", True, ["device point 滨江大楼", "device point 滨江大楼 add P-01 --set 点位名称=一层走廊", "device point 滨江大楼 link P-01 --device SB-7K2M9QXA -n"]),
+    "ledger": ("new,rewrite", True, [example for _, _, examples in LEDGER.values() for example in examples]),
+    "adopt": ("new,move,rewrite", True, ["device adopt", "device adopt 滨江大楼 -n", "device adopt --all -y"]),
+    "accept": ("new,rewrite", True, ["device accept 滨江大楼 --style 安装 --pending -n", "device accept 滨江大楼 --confirm-date 2026-12-20"]),
+    "service": ("rewrite", True, ["device service 滨江大楼 SB-7K2M9QXA 维修 --note 误报", "device service 滨江大楼 SB-7K2M9QXA 更换 --set 设备序列号=SN002 -n"]),
+    "backup": ("new,rewrite", True, ["device backup 滨江大楼", "device backup 滨江大楼 --list", "device backup 滨江大楼 config SB-7K2M9QXA --file vault:网络/交换机 -n"]),
+    "check": ("read", False, ["device check", "device check 滨江大楼 --json"]),
+    "config": ("new,rewrite", True, ["device config", "device config --set 根目录=~/Work", "device config 滨江大楼 --set 平台项目=滨江大楼 -n"]),
+    "history": ("read", False, ["device history", "device history 滨江大楼 --limit 5 --steps"]),
+    "undo": ("move,rewrite", False, ["device undo -n", "device undo 20261219-101500"]),
+    **PLATFORM, **LEDGER,
+}
+
+
+def shown(name: str) -> str:
+    """-h 里的示例一节。"""
+    return "示例\n" + "\n".join(f"  {x}" for x in ABOUT[name][2])
 
 
 def tasks() -> list[dict]:
@@ -45,7 +85,7 @@ def _sub(top):
 def commands(top: argparse.ArgumentParser) -> dict:
     sub = _sub(top)
     help_of = {c.dest: c.help for c in sub._choices_actions}
-    out = [_node("device", "", top.description, top, "device")]
+    out = [_node("device", "", top.description.partition("\n")[0], top, "device")]
     for name, p in sub.choices.items():
         marks = [f"[{x.metavar or x.dest}]" if x.nargs in ("?", "*") else f"<{x.metavar or x.dest}>" for x in p._actions if not x.option_strings]
         out.append(_node(f"device {name}", "device", help_of[name], p, " ".join([f"device {name}", *marks])))
@@ -58,7 +98,7 @@ def commands(top: argparse.ArgumentParser) -> dict:
             for word, desc in action.words.items():
                 node = _node(f"device {name} {word}", f"device {name}", desc, p, ' '.join([f'device {name} {word}', *rest]))
                 node['options'] = [o for o in node['options'] if not (o['flag'] == '' and o['value'] == action.metavar)]
-                out.append({**node, 'help': ''})
+                out.append(node)
     return {"version": 1, "commands": out, "moved": MOVED}
 
 
@@ -66,9 +106,9 @@ def _node(path, parent, desc, p, usage) -> dict:
     options = [{"flag": x.option_strings[0] if x.option_strings else "", "value": "" if x.nargs == 0 else str(x.metavar or x.dest),
                 "required": x.required, "type": "str", "default": None, "choices": list(x.choices or []), "desc": x.help or ""}
                for x in p._actions if not isinstance(x, (argparse._HelpAction, argparse._SubParsersAction))]
-    name = path.rpartition(" ")[2]
-    return {"path": path, "parent": parent, "usage": usage, "desc": desc, "help": p.format_help(), "options": options, "examples": [],
-            "effect": "read" if name in READS or not parent else "write", "undo": name not in (*READS, "undo") and bool(parent)}
+    effect, undo, examples = ABOUT[path.partition(" ")[2]]
+    return {"path": path, "parent": parent, "usage": usage, "desc": desc, "help": p.format_help(), "options": options, "examples": examples,
+            "effect": effect, "undo": undo}
 
 
 def q(text: str) -> str:
@@ -172,7 +212,7 @@ def emit(flag: str, top: argparse.ArgumentParser) -> None:
     if flag == "--describe":
         for t in tasks():
             print(json.dumps(t, ensure_ascii=False))
-    elif flag == "--print-completion":
+    elif flag.startswith("--print-completion"):
         sys.stdout.write(completion(top))
     else:
         print(json.dumps(commands(top), ensure_ascii=False))

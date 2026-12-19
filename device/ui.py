@@ -1,6 +1,7 @@
 """命令行的共用部分：预览 → 确认 → 执行，找项目，表格输出。
 
-退出码和 desk 时期一致：0 完成、只看（-n）或没有确认；1 有冲突或待处理事项；2 出错；130 取消。"""
+退出码：0 完成或仅预览（-n）；1 有冲突或待处理事项；2 出错；3 没有执行（没有确认，或非交互时缺 -y）；130 中断。
+desk 时期没有确认也退出 0，现在和其他工具统一成 3。"""
 from __future__ import annotations
 
 import json
@@ -11,6 +12,10 @@ from pathlib import Path
 
 from . import DeviceError, company as co, journal, listbook as lb, paths, rules
 from .journal import Plan
+
+
+NOT_RUN = 3
+documents: list[str] | None = None  # 带 --json 时 JSON 先收在这里，由 cli 单独写到标准输出
 
 
 def width(text: str) -> int:
@@ -27,7 +32,11 @@ def table(rows: list[list[str]]) -> str:
 
 
 def dump(data: object) -> None:
-    print(json.dumps(data, ensure_ascii=False, indent=2, default=str))
+    text = json.dumps(data, ensure_ascii=False, indent=2, default=str)
+    if documents is None:
+        print(text)
+    else:
+        documents.append(text)
 
 
 def tty() -> bool:
@@ -49,27 +58,28 @@ def choose(question: str, options: list[str]) -> str:
 
 
 def go(a, what: str = '执行') -> bool:
-    """预览已打印之后，是否执行：-n 只看；-y 直接执行；终端里问一句；不在终端又没有 -y 时不执行。"""
+    """预览已打印之后，是否执行：-n 仅预览；-y 直接执行；终端里问一句；不在终端（或 --json）又没有 -y 时不执行。"""
     if getattr(a, 'dry_run', False):
-        print('（只看，没执行）')
+        print('（仅预览，没执行）')
         return False
     if getattr(a, 'yes', False):
         return True
-    if not tty():
+    if getattr(a, 'json', False) or not tty():
         print('没执行：不在终端里，要执行加 -y')
         return False
-    try:
-        answer = input(f'{what}？[y/N] ').strip().lower()
-    except EOFError:
-        answer = ''
-    if answer in ('y', 'yes', '是'):
+    if ask(f'{what}？[y/N]').lower() in ('y', 'yes', '是'):
         return True
-    print('没执行')
+    print('已取消，没执行')
     return False
 
 
+def stopped(a) -> int:
+    """没有执行时的退出码。"""
+    return 0 if getattr(a, 'dry_run', False) else NOT_RUN
+
+
 def finish(a, plans: Plan | list[Plan], what: str = '执行以上改动') -> int:
-    """预览 → 确认 → 执行。返回 0；执行过的操作编号放在 a.done。"""
+    """预览 → 确认 → 执行。返回退出码；执行过的操作编号放在 a.done。"""
     plans = plans if isinstance(plans, list) else [plans]
     work = [p for p in plans if p.steps]
     a.done = []
@@ -85,7 +95,7 @@ def finish(a, plans: Plan | list[Plan], what: str = '执行以上改动') -> int
     if not go(a, what):
         if getattr(a, 'json', False):
             dump({'预览': [{'操作': p.title, '步骤': p.lines()} for p in plans], '已执行': False})
-        return 0
+        return stopped(a)
     for p in work:
         try:
             a.done.append(journal.apply(p, p.ref))

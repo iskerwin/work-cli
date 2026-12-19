@@ -93,10 +93,16 @@ def test_describe_lists_tasks_and_commands():
     tree = json.loads(subprocess.run([sys.executable, '-m', 'device', '--describe-commands'], capture_output=True, text=True).stdout)
     paths = {c['path'] for c in tree['commands']}
     assert {f'device {n}' for n in cli.COMMANDS} <= paths and tree['moved']['device batch'] == 'device platform export'
+    help_of = {c['path']: c['help'] for c in tree['commands']}
+    for name in ('platform export', 'platform import', 'platform points', 'ledger export', 'ledger collect', 'ledger split'):
+        text = help_of[f'device {name}']
+        assert text and '--dry-run' in text, name
 
 
 def test_completion_file_is_up_to_date():
-    assert (FOLDER / '_device').read_text() == describe.completion(cli.parser())
+    text = (FOLDER / '_device').read_text()
+    for more in ([], ['zsh']):
+        assert subprocess.run([sys.executable, '-m', 'device', '--print-completion', *more], capture_output=True, text=True).stdout == text
 
 
 def tab(line: str, home: Path, extra_path: str) -> str:

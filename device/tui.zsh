@@ -20,6 +20,7 @@ case ${1-} in
     rows) helper rows; exit ;;
     preview) helper preview "${2-}"; exit ;;
     label) label; print -r -- $REPLY; exit ;;
+    now) helper now; exit ;;
     view) helper view $2; print -r -- "reload-sync($self rows)+first"; exit ;;
 esac
 
@@ -30,12 +31,13 @@ while true; do
     rows=$(helper rows) || exit
     label
     title=$REPLY
+    now=$(helper now)
     _ui_fzf_keys blu ↵ 操作 ⇥ 视图 ^G 更多 ^Z 撤销
     keys=$REPLY
     out=$(print -r -- "$rows" | fzf "${_ui_fzf_opts[@]}" --height=100% --delimiter=$'\t' --with-nth=2 --ansi \
-        --query="$query" --print-query --input-label="$title" --list-label="$keys" \
+        --query="$query" --print-query --input-label="$title" --header="$now" --list-label="$keys" \
         --preview="$self preview {1}" --preview-window='right,45%,wrap,<100(down,50%,wrap)' \
-        --bind="load:transform-input-label($self label)" \
+        --bind="load:transform-input-label($self label)+transform-header($self now)" \
         --bind="tab:transform($self view 1)" --bind="btab:transform($self view -1)" \
         --bind='enter:transform:[ -n {1} ] && echo "print(menu)+accept"' \
         --bind='ctrl-g:print(more)+accept-or-print-query' --bind='ctrl-z:print(undo)+accept-or-print-query') || exit 0

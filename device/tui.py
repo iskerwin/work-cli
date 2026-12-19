@@ -11,7 +11,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import DeviceError, index, ui
+from . import DeviceError, home, index, ui
 
 SCRIPT = Path(__file__).with_name('tui.zsh')
 VIEWS = list(index.VIEWS)
@@ -125,7 +125,9 @@ def _save(name: str, value: str) -> None:
 
 
 def entries(root: Path, view: str) -> list[index.Entry]:
-    found, _, _ = index.refresh(root)
+    found, problems, _ = index.refresh(root)
+    n = home.counts(found, problems)
+    _save('now', f'{home.summary(n)}\n下一步  {home.following(n)[1]}')
     return index.view(found, view)
 
 
@@ -214,6 +216,8 @@ def helper(argv: list[str]) -> int:
         _save('view', VIEWS[(VIEWS.index(now) + step) % len(VIEWS)] if now in VIEWS else VIEWS[0])
     elif what == 'label':
         print(_state('view', '全部'))
+    elif what == 'now':
+        print(_state('now'))
     elif what == 'preview':
         if rest and rest[0]:
             project, ident = _split(rest[0])
@@ -227,15 +231,27 @@ def helper(argv: list[str]) -> int:
     elif what == 'act':
         return act(rest[0], rest[1] if len(rest) > 1 else '', root)
     else:
-        raise DeviceError('device _tui rows|view|label|preview|actions|act')
+        raise DeviceError('device _tui rows|view|label|now|preview|actions|act')
     return 0
+
+
+def _try(name: str, k: str, root: Path) -> None:
+    """编号菜单里的一个动作：^C 或出错只结束这个动作。"""
+    try:
+        act(name, k, root)
+    except (KeyboardInterrupt, EOFError):
+        print('\n已取消')
+    except DeviceError as e:
+        print(f'✗ {e}', file=sys.stderr)
 
 
 def menu(root: Path) -> int:
     """没有 fzf 时的编号菜单：选视图 → 选设备 → 选动作。"""
     view = '全部'
     while True:
-        found = entries(root, view)
+        every, problems, _ = index.refresh(root)
+        found, n = index.view(every, view), home.counts(every, problems)
+        print(f'\n{home.summary(n)}\n下一步  {home.following(n)[0]}')
         print(f'\n视图：{view}（{len(found)} 台）')
         for i, e in enumerate(found[:50], 1):
             print(f'  {i:>3}  {line(e).split(chr(9), 1)[1]}')
@@ -251,7 +267,7 @@ def menu(root: Path) -> int:
         if pick == 'g':
             chosen = ui.choose('做什么', [f'{k}  {d}' for k, (d, *_) in GLOBAL_ACTS.items()])
             if chosen:
-                act(chosen.split()[0], '', root)
+                _try(chosen.split()[0], '', root)
             continue
         if not pick.isdigit() or not 1 <= int(pick) <= min(len(found), 50):
             print('没有这个编号')
@@ -259,4 +275,4 @@ def menu(root: Path) -> int:
         e = found[int(pick) - 1]
         chosen = ui.choose(f'{e.id} 做什么', [f'{k}  {d}' for k, (d, *_) in DEVICE_ACTS.items()])
         if chosen:
-            act(chosen.split()[0], key(e), root)
+            _try(chosen.split()[0], key(e), root)

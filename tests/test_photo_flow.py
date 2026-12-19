@@ -36,7 +36,7 @@ def test_scan_preview_sends_nothing_and_writes_nothing(project, vision, capsys):
 def test_scan_without_tty_or_yes_does_not_send(project, vision, capsys):
     folder = batch(project, vision)
     code, out = run('scan', folder, capsys=capsys)
-    assert code == 0 and '没执行' in out and vision.calls() == []
+    assert code == 3 and '没执行' in out and vision.calls() == []
 
 
 def test_scan_is_incremental_and_keeps_manual_edits(project, vision, capsys):
