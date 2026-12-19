@@ -5,7 +5,7 @@
 #   .xlsx/.xlsm/.xls -> .pdf or .xlsx   (Excel; fully recalculates first, so formulas get cached values)
 # Word and Excel are sandboxed and ask (授予文件访问权限) for each new folder, so the file is converted in the app's own
 # container, where it needs no permission, under a name of its own; the document it opened is the only one it touches.
-# Without <out> it renders a PDF next to <in>, replacing an earlier one.
+# Without <out> it renders a PDF next to <in>. Never overwrite an existing file.
 set -eu
 (( $# == 1 || $# == 2 )) || { print -u2 "usage: office_convert.sh <in> [<out>]"; exit 2; }
 in=${1:A}; out=${2:-${1:r}.pdf}; out=${out:A}
@@ -21,20 +21,25 @@ case "$src:$dst" in
   (xlsm:xlsm) app=excel; fmt="macro enabled XML file format" ;;
   (*) print -u2 "can't convert .$src to .$dst"; exit 2 ;;
 esac
+# Each application has one AppleEvent queue for the user, even when callers
+# have different HOME or TMPDIR settings. Keep the lock through publication.
+zmodload zsh/system
+lockdir=$(getconf DARWIN_USER_TEMP_DIR)
+lockfile="${lockdir%/}/doc-office-$app.lock"
+touch "$lockfile"
+zsystem flock -f lockfd "$lockfile"
+[[ ! -e "$out" && ! -L "$out" ]] || { print -u2 "already exists: $out"; exit 2; }
 proc=${${app:/word/Microsoft Word}:/excel/Microsoft Excel}
 home=~$USERNAME  # from the user database: a changed $HOME must not send Office outside its container
 box=${~home}/Library/Containers/com.microsoft.${proc#Microsoft }/Data/tmp
-final=$out stage=""
-if [[ -d ${box:h} ]]; then
-  mkdir -p "$box"
-  stage=$(mktemp -d "$box/doc.XXXXXX")
-  trap 'command rm -rf "$stage"' EXIT
-  name="convert-${stage:e}.$src"
-  command cp "$in" "$stage/$name"
-  in=$stage/$name out=$stage/out-${stage:e}.$dst
-else
-  command rm -f "$out"
-fi
+final=$out
+[[ -d ${box:h} ]] || box=$lockdir
+mkdir -p "$box"
+stage=$(mktemp -d "$box/doc.XXXXXX")
+trap 'command rm -rf "$stage"' EXIT
+name="convert-${stage:e}.$src"
+command cp "$in" "$stage/$name"
+in=$stage/$name out=$stage/out-${stage:e}.$dst
 # Paths go in as arguments, never into the script text, so quotes in a file name can't break it.
 # Excel 16.105 silently ignores "open POSIX file"; "open workbook" works and reports its own errors.
 if [[ $app == word ]]; then
@@ -86,5 +91,6 @@ if ! timeout ${OFFICE_CONVERT_TIMEOUT:-300} osascript -e "$script" "$in" "$out" 
 fi
 for i in 1 2 3 4 5; do [[ -s "$out" ]] && break; command sleep 1; done
 [[ -s "$out" ]] || { print -u2 "no output written"; exit 1; }
-[[ -z $stage ]] || command mv -f "$out" "$final"
+command mv -n "$out" "$final"
+[[ ! -e "$out" ]] || { print -u2 "already exists: $final"; exit 2; }
 print -r -- "OK $final"

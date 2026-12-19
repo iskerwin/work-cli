@@ -52,6 +52,19 @@ def test_two_conversions_at_once(made, folder):  # noqa: F811
     assert "convert-" not in left and "out-" not in left
 
 
+def test_concurrent_exports_never_replace_each_other(made, folder, tmp_path):  # noqa: F811
+    source = folder / "监控报价_报价单_草稿.xlsx"
+    target = tmp_path / "同名.pdf"
+    def export(_):
+        return subprocess.run(["zsh", str(convert.SCRIPT), str(source), str(target)],
+                              capture_output=True, text=True)
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(export, range(2)))
+    assert sorted(r.returncode for r in results) == [0, 2], results
+    assert any("already exists" in r.stderr for r in results)
+    assert target.read_bytes().startswith(b"%PDF")
+
+
 def test_sample_is_recalculated(made, folder, run, tmp_path):  # noqa: F811
     run("finalize", made, "--sample", sample(tmp_path / "样表.xlsx"), "-y")
     f = next(folder.glob("*定稿*.xlsx"))
