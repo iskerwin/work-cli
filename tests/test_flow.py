@@ -306,23 +306,34 @@ def test_legacy_use_restyle_form(run, folder, tmp_path):
     assert "烟感" in "".join(library.plain(tmp_path / "验收.docx"))
 
 
-def test_project_can_still_use_doc(work, tmp_path, monkeypatch):
-    """照 project/project/docs.py 的读法：list、fill 列空、--values 和退出码。真的开子进程。"""
-    env = {k: v for k, v in __import__("os").environ.items() if k != "DOC_WORK"} | {"TIDY_WORK": str(work)}
+def test_project_can_still_use_doc(work, folder, tmp_path):
+    """照 project/project/external.py 和 docs.py 的调用：先探 --help，再在项目目录里不交互地运行，环境变量也一样。"""
+    import os
+    state, outputs = tmp_path / "演练", tmp_path / "演练/Outputs/_general"
+    env = {k: v for k, v in os.environ.items() if k not in ("DOC_WORK", "DOC_STATE")}
+    env |= {"TIDY_WORK": str(work), "PROJECT_ROOT": str(work), "XDG_STATE_HOME": str(state), "TIDY_OUTPUT": str(outputs)}
+    exe = str(Path(sys.executable).with_name("doc"))
 
     def doc(*args):
-        got = subprocess.run([sys.executable, "-m", "doc", *map(str, args)], capture_output=True, text=True, env=env, cwd=Path(cli.__file__).parents[1], stdin=subprocess.DEVNULL, check=False)
+        kw = {"capture_output": True, "text": True, "env": env, "stdin": subprocess.DEVNULL, "check": False}
+        assert subprocess.run([exe, args[0], "--help"], **kw).returncode == 0
+        got = subprocess.run([exe, *map(str, args)], cwd=folder, **kw)
         return got.returncode, got.stdout + got.stderr
 
     code, out = doc("list")
     names = [n for line in out.strip().split("\n\n")[0].splitlines() for n in re.split(r"\s{2,}", line.strip())[1:]]
     assert code == 0 and len(names) == 15 and {"购销合同", "报价单", "竣工验收单"} <= set(names)
-    for sub in ("list", "fill", "use", "new", "check", "convert", "form", "restyle", "ask", "show"):
-        assert doc(sub, "--help")[0] == 0
+    for sub in ("new", "check", "convert", "form", "restyle", "ask", "show"):
+        doc(sub, "-h")
     assert json.loads(doc("fill", "报价单")[1])
     code, out = doc("fill", "项目合同")
     rows = [re.split(r"\s{2,}", line.strip(), maxsplit=1) for line in out.splitlines() if line.strip()]
     assert code == 0 and {r[0] for r in rows} <= {"填", "选一项", "表单", "表格列"}
     (tmp_path / "v.json").write_text('{"项目名称": "滨江大楼"}')
     assert doc("fill", "项目合同", tmp_path / "o.docx", "--values", tmp_path / "v.json")[0] == 1 and (tmp_path / "o.docx").is_file()
-    assert doc("use", "开工报告", "广州_滨江大楼", "-y")[0] == 0
+    before = sorted(folder.iterdir())
+    code, out = doc("use", "开工报告", folder.name)  # project 不带 -y：终端里由 doc 确认，这里只预览
+    assert code == cli.NOT_RUN and "加 -y" in out and sorted(folder.iterdir()) == before
+    assert doc("use", "开工报告", folder.name, "-y")[0] == 0 and len(sorted(folder.iterdir())) == len(before) + 1
+    assert list((state / "doc").rglob("*")) and not (Path(env["HOME"]) / ".local/state/doc").exists()
+    assert doc("quote", "new", "演练报价", "--item", "名称=料,单位=件,数量=1,进价=1", "-y")[0] == 0 and list(outputs.rglob("演练报价*.xlsx"))

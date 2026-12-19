@@ -37,7 +37,7 @@ doc contract sign HT-202612-001 扫描件.pdf -y      # 人工确认签署
 | 内容 | 位置 | 换位置 |
 | --- | --- | --- |
 | 档案库、私有模板、备份 | `~/.local/share/doc` | `DOC_HOME` |
-| 操作历史 | `~/.local/state/doc` | `DOC_STATE` |
+| 操作历史 | `~/.local/state/doc` | `DOC_STATE`、`XDG_STATE_HOME` |
 | 设置 | `~/.config/doc/config.toml` | `DOC_CONFIG` |
 | 公司、客户、供应商、联系人 | `<根目录>/00_基础资料/` | `doc config set 基础资料目录=…` |
 | 密码 | macOS 钥匙串 | |

@@ -47,7 +47,10 @@ def home() -> Path:
 
 
 def state_dir() -> Path:
-    return _dir("DOC_STATE", ".local/state/doc")
+    """操作历史。project 演练时用 XDG_STATE_HOME 把记录隔开。"""
+    if got := os.environ.get("DOC_STATE"):
+        return Path(got).expanduser()
+    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state").expanduser() / "doc"
 
 
 def path() -> Path:
@@ -84,7 +87,7 @@ class Config:
         return self.need_root() / self.get("基础资料目录")
 
     def outputs(self) -> Path:
-        return Path(self.get("导出目录") or Path.home() / "Outputs/doc").expanduser()
+        return Path(os.environ.get("TIDY_OUTPUT") or self.get("导出目录") or Path.home() / "Outputs/doc").expanduser()
 
 
 def load() -> Config:
