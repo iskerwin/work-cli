@@ -134,7 +134,7 @@ def test_photo_model_is_the_set_one_unless_named(installation, vision, capsys): 
         code, out = run('scan', folder, '-n', capsys=capsys)
         assert code == 0 and f'发送给 {name} 识别' in out
     code, out = run('scan', folder, '--model', 'codex', '-n', capsys=capsys)
-    assert f'发送给 codex 识别' in out and vision.calls() == []
+    assert '发送给 codex 识别' in out and vision.calls() == []
 
 
 GROUPED = {'devices': [dict(imei=IMEI0, type='无线数智液位表', location='主楼消防水池', date='2026-12-02', nameplate=0, install=1)], 'trash': []}

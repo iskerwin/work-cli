@@ -19,14 +19,11 @@ def isolated(tmp_path, monkeypatch):
 
 # ── 共享样例：公司、项目、台账、平台模板、照片、模拟读图服务 ──────────────
 import json  # noqa: E402
-import os  # noqa: E402
-import stat  # noqa: E402
 import sys  # noqa: E402
-import textwrap  # noqa: E402
 import warnings  # noqa: E402
 from pathlib import Path  # noqa: E402
 
-from openpyxl import Workbook, load_workbook  # noqa: E402
+from openpyxl import Workbook  # noqa: E402
 from openpyxl.workbook.defined_name import DefinedName  # noqa: E402
 from openpyxl.worksheet.table import Table  # noqa: E402
 
