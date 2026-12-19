@@ -31,7 +31,7 @@ AUTO_INSTALL, AUTO_ADJUST = "安装费", "尾差"
 
 def empty(**head) -> dict:
     return {"标题": "报价单", "客户": "", "项目": "", "报价单位": "", "联系人": "", "报价日期": "", "有效期": "", "说明": [],
-            "计税": "含税", "取整": "分", "结构": "分项", "系数": "1.15", "最低毛利率": "0.15", "安装": "不计", "折扣": "", "目标总价": "",
+            "计税": "含税", "取整": "分", "结构": "分项", "系数": "1.15", "最低毛利率": "0.1", "安装": "不计", "折扣": "", "目标总价": "",
             "成本项": [], "报价项": [], "待核对": [], "方案": {}, "采用方案": "", **head}
 
 
@@ -469,7 +469,7 @@ def _totals(q: dict, lines: list[dict], live: list[dict], notes: list) -> dict:
 def public(q: dict, plan: str = "") -> dict:
     """给客户的内容：逐个字段抄白名单，其余一概不带。"""
     got = compute(q, plan)
-    if got["总价"] is None:
+    if got["总价"] is None or any("没有税率" in t for _, t in got["提醒"]):
         raise DocError("还不能出报价单：" + "；".join(t for g, t in got["提醒"] if g == "严重"))
     notes = list(q["说明"])
     if q["安装"] == "含价" and not any("安装" in t for t in notes):

@@ -9,13 +9,20 @@ from . import DocError
 CENT, FINE, YUAN = Decimal("0.01"), Decimal("0.0001"), Decimal(1)
 
 
+UNKNOWN = ("", "未知", "?", "？", "-", "—", "/", "／")  # 这些写法都是「不知道」，和 0 不同
+
+
 def blank(v) -> bool:
     return v is None or str(v).strip() == ""
 
 
+def unknown(v) -> bool:
+    return v is None or str(v).strip() in UNKNOWN
+
+
 def num(v, what: str = "数字", places: int | None = None) -> Decimal | None:
-    """文字、整数、浮点 → Decimal；空和「未知」是 None。places：最多几位小数。"""
-    if blank(v) or str(v).strip() in ("未知", "?", "？", "-", "/"):
+    """文字、整数、浮点 → Decimal；空和未知是 None。places：最多几位小数。"""
+    if unknown(v):
         return None
     text = re.sub(r"[,，\s¥￥]|元$", "", str(v).strip())
     try:
@@ -34,11 +41,11 @@ def num(v, what: str = "数字", places: int | None = None) -> Decimal | None:
 
 
 def rate(v, what: str = "税率") -> Decimal | None:
-    """13、13%、0.13 都是 0.13；空的是未知。"""
-    if blank(v) or str(v).strip() == "未知":
-        return None
-    t = str(v).strip()
+    """13、13%、0.13 都是 0.13；空和未知是 None。"""
+    t = "" if v is None else str(v).strip()
     got = num(t.rstrip("%％"), what)
+    if got is None:
+        return None
     if t[-1] in "%％" or got >= 1:
         got /= 100
     if not 0 <= got < 1:
