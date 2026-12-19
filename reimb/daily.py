@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 
 from . import claims, config, store, work
-from .base import CLAIM, month_of, sha, state_dir, today
+from .base import month_of, sha, state_dir, today
 from .claims import Answers, Work
 from .home import load
 

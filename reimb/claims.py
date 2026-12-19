@@ -13,7 +13,7 @@ from datetime import date
 
 from . import book, cover, ui
 from .base import CLAIM, QUOTA, Stop, now, yuan
-from .home import HANDED, NOT_YET, PAID_STATE, POOL, STATE_NAME, UNKNOWN, State, describe, find, key, ref, sound
+from .home import HANDED, PAID_STATE, POOL, UNKNOWN, State, describe, find, key, ref, sound
 from .store import Txn
 
 ANY = "以后"  # kept back for a claim of whatever month

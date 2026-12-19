@@ -5,7 +5,6 @@
 Only moves are undone. What reimb made itself (报销表, ZIPs, files taken out of a ZIP) stays where it is; the records
 and their backups are kept aside as .reimb/*.unwound-<time>."""
 
-import json
 import sys
 from pathlib import Path
 
