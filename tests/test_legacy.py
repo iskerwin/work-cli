@@ -145,6 +145,26 @@ def test_nothing_outside_the_company_is_read(place, old, monkeypatch):
     assert page.read_bytes() == was and not [p for p in seen if p.is_relative_to(other)]
 
 
+def test_move_log_cannot_lead_outside(place, old, home, monkeypatch):
+    """tidy 的记录指到别家公司：那里的文件夹不列、文件不查。"""
+    other = place[0].parent / "别家公司"
+    other.mkdir()
+    (other / "手册_v2.0.pdf").write_text("x")
+    db = home / "xdg/tidy/state.db"
+    db.parent.mkdir(parents=True)
+    with sqlite3.connect(db) as con:
+        con.execute("CREATE TABLE journal (id INTEGER PRIMARY KEY, at TEXT, src TEXT, dst TEXT)")
+        con.execute("INSERT INTO journal (at, src, dst) VALUES ('', ?, ?)", (str(place[0] / "03_技术资料/手册_v1.0.pdf"), str(other / "手册_v1.0.pdf")))
+    (place[1] / "页.md").write_text("[a](<../03_技术资料/手册_v1.0.pdf>)\n")
+    seen = []
+    for name in ("iterdir", "exists", "is_dir", "is_file"):
+        real = getattr(Path, name)
+        monkeypatch.setattr(Path, name, lambda p, *a, _r=real, **k: seen.append(p) or _r(p, *a, **k))
+    out = old("refresh", code=1)
+    assert "找不到文件：../03_技术资料/手册_v1.0.pdf" in out and "v2.0" not in out
+    assert seen and not [p for p in seen if p.is_relative_to(other)]
+
+
 def test_price_list_outside_the_company_is_not_used(place):
     out = place[0].parent / "别家公司"
     (place[0] / "02_合同模板与框架协议/报价").rename(out)

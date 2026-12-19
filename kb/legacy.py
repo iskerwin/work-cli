@@ -316,9 +316,11 @@ def followed(path: Path) -> Path | None:
     return Path(p) if p != start else None
 
 
-def successor(missing: Path) -> Path | None:
-    """接替它的文件：工具移到的新位置，或同目录里同名的更新版本。"""
+def successor(missing: Path, inside=lambda _: True) -> Path | None:
+    """接替它的文件：工具移到的新位置，或同目录里同名的更新版本。inside 不认的位置连在不在都不看。"""
     moved = followed(missing)
+    if not inside(moved or missing):
+        return None
     if moved is not None and moved.exists():
         return moved
     missing = moved or missing
@@ -358,7 +360,7 @@ def _relink(at: Place, link: Link, made: dict[Path, str]) -> tuple[Path | None, 
         return None, f"指向公司文件夹外，没有检查：{name}"
     if (why := problem(link, made)) is None:
         return None, ""
-    new = successor(link.resolve()) if why == "找不到文件" else None
+    new = successor(link.resolve(), at.holds) if why == "找不到文件" else None
     if new is None or not at.holds(new) or guard.path_secret(new):
         return None, f"{why}：{name}"
     if any(settled(p, at.company) for p in (link.page.parent / link.target, link.resolve(), new, new.resolve())):
