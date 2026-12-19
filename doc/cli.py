@@ -738,6 +738,8 @@ def cmd_finalize(a, cfg: Config) -> int:
         role = "内部" if kind == "底价" else "草稿"
         rec = quotes.current(x, role) or next((r for r in archive.files(x["id"]) if r["role"] in ("原件",)), None)
         f = archive.locate(cfg, rec) if rec else None
+        if not f and kind == "报价" and (left := quotes.model(x)["待核对"]):  # 没核对完就没有对外文件
+            raise DocError(f"识别来的明细还没核对：{'、'.join(left)}；对照原件后 doc quote edit {archive.label(x)} --confirm all")
         if not f:
             raise DocError(f"{archive.label(x)} 没有可以定稿的{role}文件")
     if kind == "报价" and (archive.INSIDE in f.parts or "底价" in f.stem):

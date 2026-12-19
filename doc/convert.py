@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import logging
 import re
 import subprocess
 import sys
@@ -10,6 +11,7 @@ from pathlib import Path
 
 from . import DocError, ocr
 
+logging.getLogger("pypdf").setLevel(logging.ERROR)  # 能照常读的小毛病不用告诉用户，读不了的会报错
 SCRIPT = Path(__file__).with_name("engine") / "office_convert.sh"
 PDF = {"合并": "按顺序合并成一份（可混入图片）", "拆分": "每页或按 --pages 分段各存一份", "提取": "取出 --pages 指定的页", "识别": "识别扫描件文字，存成 txt", "水印": "每页加 --text 的文字",
        "压缩": "压缩图片和内容", "图片转 PDF": "图片按 A4 排成一份 PDF", "取图": "取出 PDF 里嵌入的图片"}

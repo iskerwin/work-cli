@@ -109,3 +109,22 @@ def test_encrypted_pdf(pdf, tmp_path):
     with pytest.raises(DocError, match="有密码"):
         convert.run("拆分", [tmp_path / "e.pdf"])
     assert len(convert.run("拆分", [tmp_path / "e.pdf"], password="秘密")) == 3
+
+
+def test_excel_is_opened_the_way_that_works():
+    """Excel 16.105 对 open POSIX file 没有反应，定稿会等 20 秒再失败；真打开见 test_office.py。"""
+    from doc import convert
+    text = convert.SCRIPT.read_text()
+    assert 'open="open workbook workbook file name inPath"' in text and text.count("open POSIX file inPath") == 1
+
+
+def test_subtotal_code_is_not_a_hardcoded_number(tmp_path):
+    from openpyxl import Workbook
+
+    from doc import checks
+    wb = Workbook()
+    for r in (["名称", "金额"], ["a", 1.5], ["b", 2.5], ["合计", "=SUBTOTAL(9,B2:B3)"], ["加价", "=B4*1.37"]):
+        wb.active.append(r)
+    wb.save(tmp_path / "a.xlsx")
+    found = [t for _, t in checks.run(tmp_path / "a.xlsx", "general") if "写死" in t]
+    assert len(found) == 1 and "1.37" in found[0]

@@ -345,7 +345,8 @@ def check_formula(rep, ws, cell, f, sheets, cached):
         rep.rates[ws.title][float(m[1] or m[2])].append(cell.coordinate)
     # Lookup and range functions take structural numbers such as a column index.
     if not ROW_FORMULA.match(f) and not STRUCTURAL.search(upper):
-        literals = [float(x) for x in NUM_LIT.findall(A1_REF.sub("", bare))]
+        # SUBTOTAL 和 AGGREGATE 的第一个参数是功能号，不是写死的数据
+        literals = [float(x) for x in NUM_LIT.findall(re.sub(r"(?i)\b(SUBTOTAL|AGGREGATE)\(\s*\d+", r"\1(", A1_REF.sub("", bare)))]
         odd = [x for x in literals if x not in TRIVIAL_NUMBERS]
         key = (ws.title, cell.column, odd[0]) if odd else None
         if odd and key not in rep.seen:

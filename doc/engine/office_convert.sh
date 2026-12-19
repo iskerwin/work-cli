@@ -22,7 +22,8 @@ case "$src:$dst" in
   (*) print -u2 "can't convert .$src to .$dst"; exit 2 ;;
 esac
 proc=${${app:/word/Microsoft Word}:/excel/Microsoft Excel}
-box=$HOME/Library/Containers/com.microsoft.${proc#Microsoft }/Data/tmp
+home=~$USERNAME  # from the user database: a changed $HOME must not send Office outside its container
+box=${~home}/Library/Containers/com.microsoft.${proc#Microsoft }/Data/tmp
 final=$out stage=""
 if [[ -d ${box:h} ]]; then
   mkdir -p "$box"
@@ -35,65 +36,48 @@ else
   command rm -f "$out"
 fi
 # Paths go in as arguments, never into the script text, so quotes in a file name can't break it.
+# Excel 16.105 silently ignores "open POSIX file"; "open workbook" works and reports its own errors.
 if [[ $app == word ]]; then
-  script=$(cat <<EOF
-on run {inPath, outPath, docName, outName}
-  tell application "Microsoft Word"
-    if (name of documents) contains docName then error docName & " is already open in Word; close it first"
-    with timeout of 280 seconds
-      open POSIX file inPath
-      set opened to false
-      repeat 40 times
-        if (name of documents) contains docName then
-          set opened to true
-          exit repeat
-        end if
-        delay 0.5
-      end repeat
-      if not opened then error "Word did not open " & docName
-      set d to document docName
-      save as d file name outPath file format $fmt
-      -- Saving as .docx renames the open document; exporting a PDF doesn't.
-      if (name of documents) contains outName then
-        close document outName saving no
-      else
-        close document docName saving no
-      end if
-    end timeout
-  end tell
-end run
-EOF
-)
+  list="name of documents"
+  open="open POSIX file inPath" save="save as document docName file name outPath file format $fmt" close="close document"
 else
-  script=$(cat <<EOF
+  list="name of workbooks"
+  open="open workbook workbook file name inPath"
+  save="calculate full
+        save workbook as workbook docName filename outPath file format $fmt with overwrite" close="close workbook"
+fi
+# Saving as .docx or .xlsx renames the open document, exporting a PDF doesn't; either name is this script's own.
+script=$(cat <<EOF
 on run {inPath, outPath, docName, outName}
-  tell application "Microsoft Excel"
-    if (name of workbooks) contains docName then error docName & " is already open in Excel; close it first"
+  tell application "$proc"
+    if ($list) contains docName then error docName & " is already open in $proc; close it first"
     with timeout of 280 seconds
-      open POSIX file inPath
+      $open
       set opened to false
       repeat 40 times
-        if (name of workbooks) contains docName then
+        if ($list) contains docName then
           set opened to true
           exit repeat
         end if
         delay 0.5
       end repeat
-      if not opened then error "Excel did not open " & docName
-      set wb to workbook docName
-      calculate full
-      save workbook as wb filename outPath file format $fmt with overwrite
-      if (name of workbooks) contains outName then
-        close workbook outName saving no
+      if not opened then error "$proc did not open " & docName
+      try
+        $save
+      on error why number n
+        if ($list) contains docName then $close docName saving no
+        error why number n
+      end try
+      if ($list) contains outName then
+        $close outName saving no
       else
-        close workbook docName saving no
+        $close docName saving no
       end if
     end timeout
   end tell
 end run
 EOF
 )
-fi
 if ! timeout ${OFFICE_CONVERT_TIMEOUT:-300} osascript -e "$script" "$in" "$out" "$name" "${out:t}" >/dev/null; then
   # The usual cause is a modal dialog, such as the sandbox's 授予文件访问权限, waiting for the user.
   windows=$(osascript -e "tell application \"System Events\" to get name of every window of process \"$proc\"" 2>/dev/null || true)
