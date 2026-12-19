@@ -25,8 +25,8 @@ COMMANDS = {
     "version": "保存、比较和指定版本", "ai": "辅助分类、写摘要和整理笔记", "export": "导出脱敏后的文字", "lookup": "查询 stock、device、project、doc（只读）",
     "refresh": "扫描来源并更新索引和项目库页面", "check": "检查问题、重复和失效链接", "config": "管理库、扫描来源和设置", "history": "查看操作历史", "undo": "撤销指定操作（先检查后续改动）",
 }
-GROUPS = [("查找", ["find", "list", "show", "open", "lookup"]), ("收录和整理", ["add", "new", "edit", "link", "version", "ai"]), ("外发", ["export"]),
-          ("维护", ["refresh", "check", "history", "undo"]), ("设置", ["config"])]
+GROUPS = [("检索与查阅", ["find", "list", "show", "open", "lookup"]), ("收录与整理", ["add", "new", "edit", "link", "version", "ai"]), ("资料外发", ["export"]),
+          ("索引维护", ["refresh", "check"]), ("系统设置", ["config"]), ("操作记录", ["history", "undo"])]
 # -h 和 --describe-commands 共用
 EXAMPLES = {
     "": ["kb", "kb --company 甲公司 --level 机密", "kb find 去年滨江的烟感为什么离线"],

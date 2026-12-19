@@ -28,26 +28,7 @@ _kb_settings() {
 }
 
 _kb() {
-  local -a commands=(
-    'find:搜索资料和笔记（可直接写问题）'
-    'show:查看条目的内容、关联和版本'
-    'open:打开原件或笔记，或在访达中定位'
-    'add:记一条笔记，或收录文件'
-    'new:按模板新建产品档案、案例和指南'
-    'list:按分类浏览，或统计各类数量'
-    'edit:修改字段、标签和正文'
-    'link:关联产品、案例、资料和笔记'
-    'version:保存、比较和指定版本'
-    'ai:辅助分类、写摘要和整理笔记'
-    'export:导出脱敏后的文字'
-    'lookup:查询 stock、device、project、doc（只读）'
-    'refresh:扫描来源并更新索引和项目库页面'
-    'check:检查问题、重复和失效链接'
-    'config:管理库、扫描来源和设置'
-    'history:查看操作历史'
-    'undo:撤销指定操作（先检查后续改动）'
-  )
-  local curcontext=$curcontext state line
+  local curcontext=$curcontext state line ret=1
   typeset -A opt_args
   _arguments -C '-h[显示用法]' \
     '--help[显示用法]' \
@@ -55,9 +36,31 @@ _kb() {
     '*--level[指定最高级别（默认内部）]:级别:((公开\:'\''可以给外部看'\'' 内部\:'\''仅内部使用'\'' 机密\:'\''仅在指定 --level 机密 时显示'\''))' \
     '--json[输出 JSON]' \
     '1: :->command' \
-    '*:: :->rest'
-  [[ $state == command ]] && _describe -t commands 命令 commands
-  [[ $state == rest ]] || return
+    '*:: :->rest' && ret=0
+  if [[ $state == command ]]; then
+    local curcontext="${curcontext%:*}:local-ordered"
+    local -a found labels
+    found=( find list show open lookup )
+    labels=( 'find     -- 搜索资料和笔记（可直接写问题）' 'list     -- 按分类浏览，或统计各类数量' 'show     -- 查看条目的内容、关联和版本' 'open     -- 打开原件或笔记，或在访达中定位' 'lookup   -- 查询 stock、device、project、doc（只读）' )
+    compadd -V '检索与查阅' -X '检索与查阅' -l -d labels -a found && ret=0
+    found=( add new edit link version ai )
+    labels=( 'add      -- 记一条笔记，或收录文件' 'new      -- 按模板新建产品档案、案例和指南' 'edit     -- 修改字段、标签和正文' 'link     -- 关联产品、案例、资料和笔记' 'version  -- 保存、比较和指定版本' 'ai       -- 辅助分类、写摘要和整理笔记' )
+    compadd -V '收录与整理' -X '收录与整理' -l -d labels -a found && ret=0
+    found=( export )
+    labels=( 'export   -- 导出脱敏后的文字' )
+    compadd -V '资料外发' -X '资料外发' -l -d labels -a found && ret=0
+    found=( refresh check )
+    labels=( 'refresh  -- 扫描来源并更新索引和项目库页面' 'check    -- 检查问题、重复和失效链接' )
+    compadd -V '索引维护' -X '索引维护' -l -d labels -a found && ret=0
+    found=( config )
+    labels=( 'config   -- 管理库、扫描来源和设置' )
+    compadd -V '系统设置' -X '系统设置' -l -d labels -a found && ret=0
+    found=( history undo )
+    labels=( 'history  -- 查看操作历史' 'undo     -- 撤销指定操作（先检查后续改动）' )
+    compadd -V '操作记录' -X '操作记录' -l -d labels -a found && ret=0
+    return ret
+  fi
+  [[ $state == rest ]] || return ret
   case $line[1] in
     find) _arguments -s '(-h --help)-h[显示用法]' \
       '(-h --help)--help[显示用法]' \

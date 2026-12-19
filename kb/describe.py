@@ -53,6 +53,17 @@ def _node(path: str, parent: str, desc: str, p: argparse.ArgumentParser, usage: 
     return {"path": path, "parent": parent, "usage": usage, "desc": desc, "help": p.format_help(), "options": options, "examples": EXAMPLES[name], "effect": effect, "undo": undo}
 
 
+def grouped(groups, about: dict[str, str], quote, pad: str = "    ") -> list[str]:
+    """按组列出命令的 zsh 语句，结果放在 ret。自己排版：_describe 每组各自对齐，组间会错开；
+    local-ordered 是 dotfiles 里 fzf-tab 不重排的上下文。有候选要返回 0，否则 zsh 换匹配规则重跑，顺序会乱。"""
+    wide = max(map(len, about))
+    out = ['local curcontext="${curcontext%:*}:local-ordered"', "local -a found labels"]
+    for title, names in groups:
+        out += [f"found=( {' '.join(names)} )", f"labels=( {' '.join(quote(f'{n:<{wide}}  -- {about[n]}') for n in names)} )",
+                f"compadd -V {quote(title)} -X {quote(title)} -l -d labels -a found && ret=0"]
+    return [pad + x for x in out]
+
+
 def completion(top: argparse.ArgumentParser) -> str:
     """命令、选项和每个固定词都带说明。只补固定词，不读配置和索引：补全不看范围，列出库名或标题会漏。"""
     from . import cli, notes
@@ -87,14 +98,13 @@ def completion(top: argparse.ArgumentParser) -> str:
     out += ["  if compset -P '*='; then _message 值; return; fi", "  _describe -t fields 字段 fields -S '='", "}",
             "_kb_settings() {", words("found", cli.SETTING), "  [[ ${words[(r)set]-} == set ]] || { _message 库名; return }",
             "  if compset -P '(项目库.*|导出目录)='; then _files -/; return; fi", "  if compset -P '*='; then _message 值; return; fi", "  _describe -t settings 设置 found -S '='", "}", "",
-            "_kb() {", "  local -a commands=("]
-    out += [f"    {q(f'{c.dest}:{c.help}')}" for c in sub._choices_actions]
+            "_kb() {"]
     top_options = [q(f"{'' if x.nargs == 0 else '*'}{o}[{esc(x.help)}]" + ("" if x.nargs == 0 else f":{x.metavar}:{values('', x)}")) for x in top._actions if x.help != argparse.SUPPRESS for o in x.option_strings]
     # 公共选项也可以写在命令前面（kb --level 机密 find …），所以命令不一定是第二个词
-    out += ["  )", "  local curcontext=$curcontext state line", "  typeset -A opt_args",
-            "  _arguments -C " + " \\\n    ".join([*top_options, "'1: :->command'", "'*:: :->rest'"]),
-            "  [[ $state == command ]] && _describe -t commands 命令 commands",
-            "  [[ $state == rest ]] || return", "  case $line[1] in"]
+    out += ["  local curcontext=$curcontext state line ret=1", "  typeset -A opt_args",
+            "  _arguments -C " + " \\\n    ".join([*top_options, "'1: :->command'", "'*:: :->rest'"]) + " && ret=0",
+            "  if [[ $state == command ]]; then", *grouped(cli.GROUPS, {c.dest: c.help for c in sub._choices_actions}, q), "    return ret", "  fi",
+            "  [[ $state == rest ]] || return ret", "  case $line[1] in"]
     for name, p in sub.choices.items():
         specs = []
         for x in p._actions:
