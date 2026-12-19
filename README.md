@@ -52,6 +52,6 @@ DOC_OFFICE_TESTS=1 uv run pytest tests/test_office.py   # 真的用 Word、Excel
 uv run doc --print-completion > completions/_doc    # 改了命令后重新生成
 ```
 
-在这个仓库里运行 `can` 前，先去掉 PATH 里的 `.venv/bin`，或设 `XDG_CACHE_HOME`，否则它的默认缓存会记成新版命令。
+切换入口后用 `can --catalog` 刷新命令目录，再用 `can --check` 核对登记。
 
 [设计](docs/设计.md) · [验收记录](docs/验收.md) · [切换步骤](docs/迁移方案.md)
