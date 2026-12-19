@@ -26,6 +26,7 @@ PUBLIC = ("编号", "分项", "名称", "品牌", "规格型号", "单位", "数
 HEAD = ("标题", "客户", "项目", "报价单位", "联系人", "报价日期", "有效期", "说明")
 TEXT = ("分项", "名称", "品牌", "规格型号", "单位", "备注", "供应商")
 CATEGORY = {"设备、材料": "货物税率", "安装、调试": "安装税率", "软件、技术服务": "服务税率"}
+TAXES = {"货物税率": "0.13", "安装税率": "0.09", "服务税率": "0.06"}  # 设置里没写时用
 AUTO_INSTALL, AUTO_ADJUST = "安装费", "尾差"
 
 
@@ -79,7 +80,7 @@ def add(q: dict, name: str, *, part: str = "", taxes: dict[str, str] | None = No
         l = next_id(q["报价项"], "L")
         tax = kw.get("税率", "")
         if money.blank(tax):
-            tax = (taxes or {}).get(CATEGORY.get(part.split("/")[0], CATEGORY[category(name)]), "0.13")
+            tax = (TAXES | (taxes or {}))[CATEGORY.get(part.split("/")[0], CATEGORY[category(name)])]
         row = clean({**common, "分项": part, "税率": tax, "备注": kw.get("备注", ""), "单价": kw.get("单价", "")}, SALE_FIELDS, "报价项")
         q["报价项"].append({"编号": l, **row, "锁价": bool(row["单价"])})
     if cost:

@@ -122,7 +122,7 @@ def _xlsx(raw: bytes, inside: dict) -> list[tuple[str, str]]:
                 text = getattr(c.value, "text", c.value)
                 if isinstance(text, str):
                     out += _words(f"{text} {v if isinstance(v, str) else ''}", f"{ws.title}!{c.coordinate}", inside)
-                    if text.startswith("=") and re.search(r"\[|\.xls|file:", text):
+                    if text.startswith("=") and re.search(r"\[|\.xls|file:", re.sub(r'"[^"]*"', "", text)):
                         out.append(("严重", f"{ws.title}!{c.coordinate} 的公式引用别的文件"))
                 if isinstance(v, (int, float)) and not isinstance(v, bool) and Decimal(str(v)).normalize() in inside["数"]:
                     out.append(("严重", f"{ws.title}!{c.coordinate} 的 {v} 等于内部进价"))
