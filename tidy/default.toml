@@ -1,0 +1,66 @@
+# 自带的约定。只写位置和规则，不写个人内容；要改就写进自己的配置（tidy -h 里有位置），这里不用动。
+# 位置以 icloud:（iCloud 云盘）、home:（主目录）开头，或写完整路径。
+# kind：
+#   work       工作资料，顶层是「中文｜English」的公司目录，按 Work 的命名规则
+#   documents  个人资料，顶层也是「中文｜English」
+#   inbox      收件箱：每一项都要归位，不改名
+#   custom     自己加的范围：按命名规则，不要求顶层目录的写法
+# skip：整个不碰（相对范围）；shelves：书架，里面只把空格换成下划线；tag_top：去掉【合同】这类标签的顶层目录
+
+[scope.work]
+title = "Work"
+path = "icloud:Work"
+kind = "work"
+skip = ["中健中科｜ZJZK/00_数智消防项目库", "柴鹿科技｜Chailu/08_报销"]
+tag_top = ["中健中科｜ZJZK"]
+
+[scope.documents]
+title = "文稿"
+path = "home:Documents"
+kind = "documents"
+skip = ["Adobe", "Autodesk", "CADReader", "配置｜Config", "密钥｜Vault.dmg"]
+shelves = ["知识｜Knowledge/书籍"]
+
+[scope.downloads]
+title = "下载"
+path = "home:Downloads"
+kind = "inbox"
+
+[scope.desktop]
+title = "桌面"
+path = "home:Desktop"
+kind = "inbox"
+
+[places]
+screenshots = "home:Pictures/Screenshots"
+installers = "home:Documents/配置｜Config/软件安装包"
+
+# 状态词：写在文件名最后一段
+[naming]
+status = ["盖章", "已签", "已审核", "待确认", "草稿"]
+
+# 归类建议：名字含 words 之一或扩展名在 ext 里的，建议放到 to（相对 scope）。只提建议，从不自动移动
+[[suggest]]
+words = ["身份证", "护照", "户口", "驾驶证", "居住证"]
+scope = "documents"
+to = "证件｜ID"
+
+[[suggest]]
+words = ["简历", "离职证明", "在职证明"]
+scope = "documents"
+to = "履历｜Resume"
+
+[[suggest]]
+words = ["完税", "个税", "保单", "银行流水", "对账单"]
+scope = "documents"
+to = "财务｜Finance"
+
+[[suggest]]
+ext = [".epub", ".mobi", ".azw3"]
+scope = "documents"
+to = "知识｜Knowledge/书籍"
+
+[[suggest]]
+ext = [".ttf", ".otf", ".ttc"]
+scope = "documents"
+to = "配置｜Config/字体"

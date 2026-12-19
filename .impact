@@ -1,0 +1,11 @@
+# 改了左边，右边也要看（impact-check）
+tidy/cli.py -> completions/_tidy | 由 tidy --print-completion 生成
+tidy/describe.py -> completions/_tidy | 由 tidy --print-completion 生成
+tidy/find.py -> completions/_tidy | 类型词表在这里
+tidy/cli.py -> README.md#命令
+tidy/filing.py -> README.md#什么会自动移动，什么会先问
+tidy/protect.py -> README.md#不动的东西
+tidy/protect.py -> docs/设计.md#上层保护
+tidy/journal.py -> docs/设计.md#记录
+tidy/ai.py -> README.md#用模型
+tidy/default.toml -> README.md#设置
