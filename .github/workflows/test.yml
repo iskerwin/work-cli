@@ -10,4 +10,8 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
       - run: brew install fzf
       - run: uv sync --frozen
-      - run: uv run pytest -q
+      # Vision returns nothing on GitHub's macOS runners, so the tests that need real recognition run only on a Mac
+      - run: |
+          uv run pytest -q \
+            --deselect 'tests/test_flow.py::test_image_is_read_by_its_qr_code' \
+            --deselect 'tests/test_flow.py::test_real_recognition_tells_a_plain_picture_from_no_service'
