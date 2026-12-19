@@ -18,7 +18,8 @@ TASKS = [
     ("新建加密映像", "vault create", ["建库", "新建映像"], ""),
 ]
 MOVED = {"vault ls": "vault list"}
-READS = ("list", "status", "check")
+# 最多会改什么：read 不改，new 新建文件，move 移走原件（add --trash），open 只解锁或推出映像。都没有撤销：那要另存一份明文
+EFFECT = {"list": "read", "status": "read", "check": "read", "add": "new,move", "get": "new", "create": "new", "backup": "new", "restore": "new", "open": "open", "close": "open"}
 
 
 def tasks() -> list[dict]:
@@ -46,9 +47,11 @@ def _node(path: str, parent: str, desc: str, p: argparse.ArgumentParser, usage: 
     options = [{"flag": x.option_strings[0] if x.option_strings else "", "value": "" if x.nargs == 0 else str(x.metavar or x.dest), "required": x.required,
                 "type": "str", "default": None, "choices": [], "desc": x.help or ""}
                for x in p._actions if not isinstance(x, (argparse._HelpAction, argparse._SubParsersAction))]
-    name = path.rpartition(" ")[2]
-    effect = "read" if not parent or name in READS else "open" if name in ("open", "close") else "write"
-    return {"path": path, "parent": parent, "usage": usage, "desc": desc, "help": p.format_help(), "options": options, "examples": [], "effect": effect, "undo": False}
+    from .cli import EXAMPLES
+
+    name = path.partition(" ")[2]
+    return {"path": path, "parent": parent, "usage": usage, "desc": desc, "help": p.format_help(), "options": options, "examples": EXAMPLES[name],
+            "effect": EFFECT[name] if name else "read", "undo": False}
 
 
 def completion(top: argparse.ArgumentParser) -> str:

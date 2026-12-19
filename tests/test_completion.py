@@ -24,7 +24,7 @@ def options(p):
 
 
 def test_file_is_up_to_date(run):
-    assert (FOLDER / "_vault").read_text() == run("--print-completion")
+    assert (FOLDER / "_vault").read_text() == run("--print-completion") == run("--print-completion", "zsh")
 
 
 def test_help_style(run):

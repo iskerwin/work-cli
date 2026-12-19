@@ -41,7 +41,8 @@ def test_every_action_has_a_place(vault, home):
 
 def test_opening_the_menu_unlocks_nothing(vault, play, monkeypatch):
     monkeypatch.setattr(image, "attach", lambda *_, **__: pytest.fail("不能自动解锁"))
-    assert "已关闭" in play("")
+    out = play("")
+    assert "已关闭" in out and "下一步" in out and "vault add <文件>" in out
 
 
 def test_add_find_and_get_with_one_unlock(vault, secret, home, play, calls, monkeypatch):
@@ -77,7 +78,7 @@ def test_fzf_really_starts(home, ui):
     pid, fd = pty.fork()
     if pid == 0:
         os.environ |= {"TERM": "xterm-256color", "ZSH_UI_DIR": folder, "FZF_DEFAULT_OPTS": f"--history={home}/fzf-history"}
-        os.execv(sys.executable, [sys.executable, "-c", "from vault import tui; print('选了', tui.choose('加密资料', ['甲 一', '乙 二'], '执行', '退出'))"])
+        os.execv(sys.executable, [sys.executable, "-c", "from vault import tui; print('选了', tui.choose('加密资料', ['甲 一', '乙 二'], '执行', '退出', '状态 已关闭' + chr(10) + '下一步 试一下'))"])
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
     out, end, sent = b"", time.time() + 20, False
     again = 0
@@ -103,6 +104,7 @@ def test_fzf_really_starts(home, ui):
     finally:
         os.close(fd)
         os.waitpid(pid, 0)
-    assert "选了 1" in out.decode(errors="replace"), out.decode(errors="replace")
+    text = out.decode(errors="replace")
+    assert "选了 1" in text and "状态 已关闭" in text and "下一步 试一下" in text, text
     log = home / "fzf-history"  # fzf 读到选项时会建出空文件，但搜索的词不能写进去
     assert not log.exists() or log.read_bytes() == b""

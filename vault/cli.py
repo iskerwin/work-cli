@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import shlex
 import sys
 import unicodedata
 from collections.abc import Callable
@@ -12,7 +14,7 @@ from pathlib import Path
 from . import VaultError, actions, config, describe, scan, system, tree
 from .tree import shown
 
-NOT_RUN = 3  # 只预览、没有执行（缺确认）
+NOT_RUN = 3  # 没有执行（缺确认，或回答了不执行）
 COMMANDS = {
     "add": "加密保存文件，逐项核对（默认保留原件）",
     "get": "取回文件到指定位置（得到明文）",
@@ -24,6 +26,21 @@ COMMANDS = {
     "create": "新建加密映像（不覆盖已有文件）",
     "backup": "备份整个加密映像（需先推出）",
     "restore": "将备份恢复为另一份映像（不替换原映像）",
+}
+GROUPS = [("日常", ["add", "get", "list"]), ("打开和推出", ["open", "close", "status"]), ("找散落的密钥", ["check"]), ("映像", ["create", "backup", "restore"])]
+# -h 和 --describe-commands 共用
+EXAMPLES = {
+    "": ["vault", "vault status", "vault add ~/Desktop/恢复码.txt 个人/恢复码.txt"],
+    "add": ["vault add ~/Desktop/恢复码.txt -n", "vault add ~/Desktop/核心交换机 甲公司/核心交换机", "vault add ~/Desktop/恢复码.txt --trash"],
+    "get": ["vault get vault:甲公司/核心交换机 ~/Desktop -n", "vault get 个人/恢复码.txt ~/Desktop/恢复码.txt"],
+    "list": ["vault list", "vault list vault:甲公司", "vault list --find 交换机"],
+    "open": ["vault open", "vault open -n"],
+    "close": ["vault close", "vault close -n"],
+    "status": ["vault status", "vault status --json"],
+    "check": ["vault check ~/Downloads", "vault check ~/Downloads ~/Desktop --json"],
+    "create": ["vault create -n", "vault create --size 500m", "vault create --image ~/Documents/备用.dmg"],
+    "backup": ["vault backup /Volumes/备份盘 -n", "vault backup /Volumes/备份盘/密钥备份.dmg"],
+    "restore": ["vault restore /Volumes/备份盘/密钥备份.dmg ~/Documents/恢复.dmg"],
 }
 
 
@@ -50,17 +67,18 @@ def ask(question: str) -> str:
 
 
 def finish(a: argparse.Namespace, lines: list[str], do: Callable[[actions.Say], dict], question: str = "执行以上操作？") -> int:
-    """预览 → 确认 → 执行。"""
+    """预览 → 确认 → 执行。-n 返回 0；没有确认（不在终端又没加 -y，或回答不执行）返回 3。"""
     if not a.json:
         print("\n".join(f"  {x}" for x in lines))
-    go = a.yes and not a.dry_run
-    if not go and not a.dry_run and not a.json and tty():
-        go = ask(f"{question}[y/N]").lower() == "y"
+    asking = not (a.dry_run or a.yes or a.json) and tty()
+    go = not a.dry_run and (a.yes or asking and ask(f"{question}[y/N]").lower() in ("y", "yes", "是"))
     if not go:
         if a.json:
             dump({"预览": lines, "已执行": False})
-        elif not a.dry_run:
-            print("没有执行；确认无误后加 --yes", file=sys.stderr)
+        elif a.dry_run:
+            print("（仅预览，没有执行）")
+        else:
+            print("没有执行" if asking else "没有执行：不在终端里，确认无误后加 -y", file=sys.stderr)
         return 0 if a.dry_run else NOT_RUN
     result = do(say(a))
     if a.json:
@@ -131,6 +149,38 @@ def status_lines(s: dict) -> list[str]:
     return out + ([f"! {s['说明']}"] if s["说明"] else [])
 
 
+def next_steps(s: dict, given: str | None = None) -> list[tuple[str, str]]:
+    """当前状态下可以直接运行的命令和用途。只看 status 的结果，不解锁。given 是命令行里指定的映像，后面的命令也要带上。"""
+    vault = "vault" + (f" --image {shlex.quote(given)}" if given else "")
+    if "加密" not in s:
+        if os.path.lexists(s["映像"]):  # 软链接、文件夹或还在 iCloud：原因已写在说明里
+            return [(f"{vault} status", "按上面的说明处理后再看")]
+        return [(f"{vault} create", "新建加密映像（先列预览再问）"), ("vault --image <映像> status", "映像在别处时指定它")]
+    if not s["可用"]:
+        return [(f"{vault} status", "按上面的说明处理后再看"), ("vault --image <映像> status", "改用别处的映像")]
+    if s["打开"]:
+        return [(f"{vault} close", "用完推出"), (f"{vault} add <文件>", "加密保存文件")]
+    return [(f"{vault} add <文件>", "加密保存文件"), (f"{vault} list", "列出文件名（要输口令）")]
+
+
+def home_lines(s: dict, given: str | None = None) -> list[str]:
+    """不带参数时的现状和下一步，选择界面也用它。"""
+    missing = "加密" not in s and not os.path.lexists(s["映像"])
+    now = [f"还没有加密映像：{shown(s['映像'])}"] if missing else status_lines(s)
+    steps = next_steps(s, given)
+    size = max(width(c) for c, _ in steps)
+    return now + [f"{'下一步' if not n else '':<{5 if not n else 8}}{pad(shown(c), size)}  {why}" for n, (c, why) in enumerate(steps)]
+
+
+def home(a) -> int:
+    s, given = actions.status(a.image), str(a.image) if a.given else None
+    if a.json:
+        dump(s | {"下一步": [{"命令": c, "说明": why} for c, why in next_steps(s, given)]})
+    else:
+        print("\n".join(home_lines(s, given)))
+    return 0
+
+
 def cmd_status(a) -> int:
     got = actions.status(a.image)
     dump(got) if a.json else print("\n".join(status_lines(got)))
@@ -191,7 +241,12 @@ class Parser(argparse.ArgumentParser):
         raise VaultError(f"{message}\n用法见 {self.prog} -h")
 
     def format_help(self) -> str:
-        return re.sub(r"^(参数|选项|命令):$", r"\1", super().format_help().replace("usage: ", "用法：", 1), flags=re.M)
+        text = super().format_help().replace("usage: ", "用法：", 1)
+        if self.prog == "vault":  # 命令按用途分组
+            groups = "\n".join(f"{title}\n" + "".join(f"  {pad(n, 10)}{COMMANDS[n]}\n" for n in names) for title, names in GROUPS)
+            text = re.sub(r"^命令:\n(?:[ ]+.*\n)+", lambda _: groups, text, flags=re.M)
+        text = re.sub(r"^(参数|选项):$", r"\1", text, flags=re.M)
+        return f"{text.rstrip()}\n\n示例\n" + "".join(f"  {x}\n" for x in EXAMPLES[self.prog.partition(' ')[2]])
 
 
 def parser() -> Parser:
@@ -204,9 +259,12 @@ def parser() -> Parser:
     write = argparse.ArgumentParser(add_help=False, parents=[look])
     write.add_argument("-y", "--yes", action="store_true", help="跳过确认，直接执行")
     top = Parser(prog="vault", parents=[common], description="vault：管理加密映像中的密钥和恢复码",
-                 epilog="不带参数进入选择界面。会写文件的命令先列出预览，非交互时需加 --yes 才执行；退出码 3 表示没有执行。\n"
+                 epilog="不带参数进入选择界面，不在终端时显示现状和下一步（都不解锁）。\n"
+                        "会写文件的命令先列出预览再问：-n 仅预览，-y 跳过确认（仍会核对）；不在终端又没加 -y 时不执行。\n"
+                        "open、close 不写文件，直接执行，没有 -y。\n"
                         "口令只由系统在终端里询问，没有任何传口令的参数。映像里的位置可以写成 vault:位置。\n"
-                        "--describe、--describe-commands 供 can 读取，--print-completion 输出 zsh 补全。")
+                        "退出码：0 完成或仅预览，1 有发现、没找到或映像不可用，2 出错，3 没有执行（缺确认），130 取消。\n"
+                        "--describe、--describe-commands 供 can 读取，--print-completion [zsh] 输出补全。")
     sub = top.add_subparsers(dest="command", metavar="<命令>", title="命令", parser_class=Parser)
 
     def cmd(name: str, *parents, more: str = "") -> Parser:
@@ -256,18 +314,18 @@ def reasons(e: BaseException) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     try:
-        if argv in (["--describe"], ["--describe-commands"], ["--print-completion"]):
+        if argv in (["--describe"], ["--describe-commands"], ["--print-completion"], ["--print-completion", "zsh"]):
             describe.emit(argv[0], parser())
             return 0
         a = parser().parse_args(argv)
         for key, value in (("json", False), ("yes", False), ("dry_run", False)):
             if not hasattr(a, key):
                 setattr(a, key, value)
-        if a.command is None and not tty():
-            parser().print_help()
-            return 0
-        a.image = config.image(getattr(a, "image", None))
+        a.given = getattr(a, "image", None)
+        a.image = config.image(a.given)
         with system.interruptible():
+            if a.command is None and (a.json or not tty()):
+                return home(a)
             if a.command is None:
                 from . import tui
 

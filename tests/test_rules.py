@@ -81,9 +81,9 @@ def test_status_without_an_image(js):
     assert js("status", code=1)["可用"] is False
 
 
-def test_no_arguments_without_a_terminal_only_prints_help(run, home):
+def test_no_arguments_without_a_terminal_writes_nothing(run, home):
     before = sorted(home.rglob("*"))
-    assert "用法" in run() and sorted(home.rglob("*")) == before
+    assert "下一步" in run() and sorted(home.rglob("*")) == before
 
 
 def test_describe(run, monkeypatch, home):

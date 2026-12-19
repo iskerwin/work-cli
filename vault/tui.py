@@ -23,15 +23,15 @@ def fzf_ready() -> bool:
     return bool(m) and (int(m[1]), int(m[2])) >= (0, 58)
 
 
-def choose(title: str, rows: list[str], do: str, back: str) -> int | None:
-    """选一行，返回序号；取消为 None。"""
+def choose(title: str, rows: list[str], do: str, back: str, note: str = "") -> int | None:
+    """选一行，返回序号；取消为 None。note 一直显示在列表上方（现状和下一步）。"""
     if fzf_ready():
         text = "".join(f"{n}\t{r}\n" for n, r in enumerate(rows))
-        r = subprocess.run(["zsh", "-f", str(SCRIPT), title, do, back], input=text, stdout=subprocess.PIPE, text=True, check=False)
+        r = subprocess.run(["zsh", "-f", str(SCRIPT), title, do, back, note], input=text, stdout=subprocess.PIPE, text=True, check=False)
         return int(r.stdout) if r.returncode == 0 and r.stdout.strip().isdigit() else None
     show = list(range(len(rows)))
     while True:
-        print(f"\n{title}")
+        print(f"\n{title}" + (f"\n{note}\n" if note else ""))
         for n in show:
             print(f"{n + 1:>3}  {rows[n]}")
         got = cli.ask(f"输入编号{do}，/词 搜索，回车{back}")
@@ -98,7 +98,8 @@ def offered(s: dict) -> list[str]:
     if not s["可用"]:
         return ["status", "check"]
     hide = {"create", "backup" if s["打开"] else "close"}
-    return [k for k in ACTIONS if k not in hide]
+    keys = [k for k in ACTIONS if k not in hide]
+    return sorted(keys, key=lambda k: k != "close")  # 打开着时第一项就是推出
 
 
 def run(a: argparse.Namespace) -> int:
@@ -106,7 +107,8 @@ def run(a: argparse.Namespace) -> int:
         s = actions.status(a.image)
         keys = offered(s)
         state = "没有映像" if "加密" not in s else "不可用" if not s["可用"] else "已打开" if s["打开"] else "已关闭"
-        n = choose(f"加密资料 · {state}", [ACTIONS[k][0] for k in keys], "执行", "退出")
+        n = choose(f"加密资料 · {state}", [ACTIONS[k][0] for k in keys], "执行", "退出",
+                   "\n".join(cli.home_lines(s, str(a.image) if a.given else None)))
         if n is None:
             return 0
         act(a, keys[n])
