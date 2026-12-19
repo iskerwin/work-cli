@@ -54,8 +54,21 @@ def _node(path: str, parent: str, desc: str, p: argparse.ArgumentParser, usage: 
             "effect": EFFECT[name] if name else "read", "undo": False}
 
 
+def grouped(groups, about: dict[str, str], quote, pad: str = "    ") -> list[str]:
+    """按组列出命令的 zsh 语句，结果放在 ret。自己排版：_describe 每组各自对齐，组间会错开；
+    local-ordered 是 dotfiles 里 fzf-tab 不重排的上下文。有候选要返回 0，否则 zsh 换匹配规则重跑，顺序会乱。"""
+    wide = max(map(len, about))
+    out = ['local curcontext="${curcontext%:*}:local-ordered"', "local -a found labels"]
+    for title, names in groups:
+        out += [f"found=( {' '.join(names)} )", f"labels=( {' '.join(quote(f'{n:<{wide}}  -- {about[n]}') for n in names)} )",
+                f"compadd -V {quote(title)} -X {quote(title)} -l -d labels -a found && ret=0"]
+    return [pad + x for x in out]
+
+
 def completion(top: argparse.ArgumentParser) -> str:
     """只补命令、选项和本机文件名。映像里的位置只提示怎么写：列出来要先解锁，还会留在终端里。"""
+    from . import cli
+
     sub = subs(top)
 
     def q(text: str) -> str:
@@ -80,10 +93,10 @@ def completion(top: argparse.ArgumentParser) -> str:
         return out
 
     out = ["#compdef vault", "# 由 vault --print-completion 生成，不要手改；改了命令后重新生成（tests 会核对）", "",
-           "_vault() {", "  local -a commands=(", *(f"    {q(f'{c.dest}:{c.help}')}" for c in sub._choices_actions), "  )",
-           "  local curcontext=$curcontext state line", "  typeset -A opt_args",
-           "  _arguments -C " + " \\\n    ".join([*specs(top), "'1: :->command'", "'*:: :->rest'"]),
-           "  [[ $state == command ]] && _describe -t commands 命令 commands", "  [[ $state == rest ]] || return", "  case $line[1] in"]
+           "_vault() {", "  local curcontext=$curcontext state line ret=1", "  typeset -A opt_args",
+           "  _arguments -C " + " \\\n    ".join([*specs(top), "'1: :->command'", "'*:: :->rest'"]) + " && ret=0",
+           "  if [[ $state == command ]]; then", *grouped(cli.GROUPS, {c.dest: c.help for c in sub._choices_actions}, q), "    return ret", "  fi",
+           "  [[ $state == rest ]] || return ret", "  case $line[1] in"]
     out += [f"    {name}) _arguments -s " + " \\\n      ".join(specs(p)) + " ;;" for name, p in sub.choices.items()]
     return "\n".join([*out, "  esac", "}", "", "if [[ ${funcstack[1]-} == _vault ]]; then", '  _vault "$@"', "else", "  compdef _vault vault", "fi"])
 

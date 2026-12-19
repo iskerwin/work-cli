@@ -27,7 +27,7 @@ COMMANDS = {
     "backup": "备份整个加密映像（需先推出）",
     "restore": "将备份恢复为另一份映像（不替换原映像）",
 }
-GROUPS = [("日常", ["add", "get", "list"]), ("打开和推出", ["open", "close", "status"]), ("找散落的密钥", ["check"]), ("映像", ["create", "backup", "restore"])]
+GROUPS = [("密钥存取", ["add", "get", "list"]), ("映像访问", ["open", "close", "status"]), ("密钥排查", ["check"]), ("映像管理", ["create", "backup", "restore"])]
 # -h 和 --describe-commands 共用
 EXAMPLES = {
     "": ["vault", "vault status", "vault add ~/Desktop/恢复码.txt 个人/恢复码.txt"],
