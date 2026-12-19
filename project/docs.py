@@ -96,12 +96,20 @@ def given(f: Form, values: dict[str, str]) -> dict[str, str]:
     return values
 
 
+def target(f: Form, folder: Path) -> Path:
+    return folder / f"{f.name}{'.xlsx' if f.sheet else '.docx'}"
+
+
 def fill(cfg: Config, f: Form, values: dict[str, object], tmp: Path) -> tuple[Path, list[str], int, str]:
     """在 tmp 里生成；返回 (文件, 命令, 退出码, 输出)。还有空没填时 doc 的退出码是 1，文件照样生成。"""
-    data, out = tmp / "值.json", tmp / f"{f.name}{'.xlsx' if f.sheet else '.docx'}"
+    data, out = tmp / "值.json", target(f, tmp)
     data.write_text(json.dumps(values, ensure_ascii=False, default=str), encoding="utf-8")
     args = ["fill", f.name, str(out), "--values", str(data)]
+    if external.offers(cfg, "doc", "fill", "--yes"):  # 到这里用户已经确认过；旧版 doc fill 没有 -y，写了会报错
+        args.append("-y")
     code, text = external.capture(cfg, tmp, "doc", args)
+    if code == 3 and not out.is_file():
+        raise ProjectError(f"doc 没有执行「{f.name}」（它要确认）：{text.strip()[:500]}")
     if not out.is_file():
         raise ProjectError(f"doc 没有生成「{f.name}」：{text.strip()[:500]}")
     return out, ["doc", *args], code, text

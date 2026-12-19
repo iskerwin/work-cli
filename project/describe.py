@@ -23,7 +23,33 @@ MOVED = {"project standard": "project config", "project rename": "project edit",
          "project close": "project edit", "project shelve": "project edit", "project register": "project list",
          "project fix": "project adopt", "project progress export": "project progress", "project progress import": "project progress",
          "project progress new": "project progress"}
-READS = ("list", "show", "check", "open", "history")
+# 命令 → (会改什么, 能不能用 project undo 撤销, 示例)。改什么：read 只读，new 新建文件，move 移动，rewrite 改写已有文件。
+# 有 -y 的都不算只读；open 是因为 --tool 会在项目里运行别的命令，它的改动由那个命令自己撤销
+ABOUT = {
+    "": ("read", False, ["project", "project list --view 待处理", "project new 广州_滨江大楼 --company 甲公司 --mode 标准 --category 智慧消防",
+                         "project add 滨江大楼 ~/Downloads/合同.pdf --as 合同"]),
+    "list": ("new", True, ["project list --view 待处理", "project list 消防 --company 甲公司 --status 实施中", "project list --export ~/Desktop/项目汇总.xlsx -y",
+                           "project list --ledger ~/Desktop/总台账.xlsx --company 甲公司 -n"]),
+    "show": ("read", False, ["project show 滨江大楼", "project show 滨江大楼 --json"]),
+    "new": ("new", True, ["project new 广州_滨江大楼 --company 甲公司 --mode 标准 --category 智慧消防", "project new 深圳_科技园 --company 甲公司 --mode 简单 -y"]),
+    "adopt": ("new,move,rewrite", True, ["project adopt", "project adopt 广州_滨江大楼 --mode 标准 -n", "project adopt --all --mode 简单 -y"]),
+    "edit": ("move,rewrite", True, ["project edit 滨江大楼 --status 待实施", "project edit 滨江大楼 --set 客户=某客户 --set 合同金额=23000 -y",
+                                    "project edit 滨江大楼 --material 合同=已具备 -n", "project edit 滨江大楼 --apply --confirm all"]),
+    "check": ("read", False, ["project check", "project check 滨江大楼 --kind 缺失 --kind 逾期"]),
+    "add": ("new,move,rewrite", True, ["project add 滨江大楼 ~/Downloads/合同.pdf --as 合同", "project add 滨江大楼 --doc 购销合同 --fill 税率=13% -n",
+                                       "project add 滨江大楼 --device 烟感 --qty 20 --unit 只 -y", "project add 滨江大楼 --note 已约周五进场"]),
+    "progress": ("new,rewrite", True, ["project progress 滨江大楼", "project progress 滨江大楼 mode 完整", "project progress 滨江大楼 set 安装 负责人=张工 计划结束=2026-12-31 -y",
+                                       "project progress 滨江大楼 export -o ~/Desktop/进度.xlsx", "project progress 滨江大楼 import ~/Desktop/进度.xlsx -n"]),
+    "open": ("new,move,rewrite", False, ["project open 滨江大楼", "project open 滨江大楼 --overview --print", "project open 滨江大楼 --tool device -- list ."]),
+    "config": ("new,rewrite", True, ["project config", "project config --set 根目录=~/Work", "project config --upgrade", "project config --upgrade 滨江大楼 --item 合同 -n"]),
+    "history": ("read", False, ["project history", "project history 滨江大楼 --limit 5 --steps"]),
+    "undo": ("move,rewrite", False, ["project undo -n", "project undo 20261219-101500"]),
+}
+
+
+def shown(name: str) -> str:
+    """-h 里的示例一节。"""
+    return "示例\n" + "\n".join(f"  {x}" for x in ABOUT[name][2])
 
 
 def tasks() -> list[dict]:
@@ -46,9 +72,9 @@ def _node(path: str, parent: str, desc: str, p: argparse.ArgumentParser, usage: 
     options = [{"flag": x.option_strings[0] if x.option_strings else "", "value": "" if x.nargs == 0 else str(x.metavar or x.dest),
                 "required": x.required, "type": "str", "default": None, "choices": list(x.choices or []), "desc": x.help or ""}
                for x in p._actions if not isinstance(x, (argparse._HelpAction, argparse._SubParsersAction))]
-    name = path.rpartition(" ")[2]
-    return {"path": path, "parent": parent, "usage": usage, "desc": desc, "help": p.format_help(), "options": options, "examples": [],
-            "effect": "read" if name in READS or not parent else "write", "undo": name not in (*READS, "undo") and bool(parent)}
+    effect, undo, examples = ABOUT[path.partition(" ")[2]]
+    return {"path": path, "parent": parent, "usage": usage, "desc": desc, "help": p.format_help(), "options": options, "examples": examples,
+            "effect": effect, "undo": undo}
 
 
 def completion(top: argparse.ArgumentParser) -> str:
@@ -124,7 +150,7 @@ def emit(flag: str, top: argparse.ArgumentParser) -> None:
     if flag == "--describe":
         for t in tasks():
             print(json.dumps(t, ensure_ascii=False))
-    elif flag == "--print-completion":
+    elif flag.startswith("--print-completion"):
         print(completion(top))
     else:
         print(json.dumps(commands(top), ensure_ascii=False))

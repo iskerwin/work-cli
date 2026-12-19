@@ -27,6 +27,7 @@ case ${1-} in
     rows) helper rows; exit ;;
     preview) UI_COLOR=always helper preview "${2-}"; exit ;;
     label) label; print -r -- $REPLY; exit ;;
+    now) state now ''; print -r -- $REPLY; exit ;;
     view) helper view $2; print -r -- "reload-sync($self rows)+first"; exit ;;
     filter)
         _ui_fzf_label grn ' 筛选 '
@@ -43,13 +44,15 @@ while true; do
     rows=$(helper rows) || exit
     label
     title=$REPLY
+    state now ''
+    now=$REPLY
     _ui_fzf_keys blu ↵ 操作 ⇥ 视图 ^F 筛选 ^E 编辑 ^O 打开 ^N 新建 ^G 更多 ^Z 撤销
     keys=$REPLY
     _ui_fzf_keys cyn '^/' 预览
     out=$(print -r -- "$rows" | fzf "${_ui_fzf_opts[@]}" --height=100% --delimiter=$'\t' --with-nth=2 \
-        --query="$query" --print-query --input-label="$title" --list-label="$keys" --preview-label="$REPLY" \
+        --query="$query" --print-query --input-label="$title" --header="$now" --list-label="$keys" --preview-label="$REPLY" \
         --preview="$self preview {1}" --preview-window='right,50%,wrap,<100(down,50%,wrap)' \
-        --bind="load:transform-input-label($self label)" \
+        --bind="load:transform-input-label($self label)+transform-header($self now)" \
         --bind="tab:transform($self view 1)" --bind="btab:transform($self view -1)" \
         --bind="ctrl-f:execute($self filter)+reload-sync($self rows)" \
         --bind="ctrl-r:reload-sync($self rows)" \

@@ -10,7 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import ProjectError, cli, config, flows, index, journal, model, overview
+from . import ProjectError, cli, config, flows, home, index, journal, model, overview
 from .config import Config
 
 SCRIPT = Path(__file__).with_name("tui.zsh")
@@ -56,7 +56,14 @@ def _save(name: str, value: str) -> None:
 def _rows(cfg: Config) -> list[index.Row]:
     rows, _ = index.scan(cfg)
     _save("pending", str(len(index.view(rows, "待处理"))))
+    _save("now", now(rows))
     return index.view(rows, _state("view", "全部"), **{v: _state(v) for v in FILTERS.values()})
+
+
+def now(rows: list[index.Row]) -> str:
+    """列表上方的两行：现状和按哪个键做下一步。"""
+    n = home.counts(rows)
+    return f"{home.summary(n)}\n下一步  {home.following(n)[1]}"
 
 
 def line(r: index.Row) -> str:
@@ -130,6 +137,8 @@ def menu(cfg: Config) -> int:
     while True:
         every, _ = index.scan(cfg)
         rows = index.view(every, view, query, **want)
+        n = home.counts(every)
+        print(f"\n{home.summary(n)}\n下一步  {home.following(n)[0]}")
         print(f"\n{view}{f'  搜索：{query}' if query else ''}{'  ' + '、'.join(want.values()) if any(want.values()) else ''}"
               f"  ·  待处理 {len(index.view(every, "待处理"))}")
         for n, r in enumerate(rows, 1):

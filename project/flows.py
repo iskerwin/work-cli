@@ -191,7 +191,7 @@ def devices(cfg: Config, folder: str) -> int:
     if what == "查看清单":
         rows = [[str(i.get(k) or "-") for k in ("名称", "类别", "型号", "数量", "单位", "序列号", "安装位置")] for i in p.items("设备清单")]
         print(cli.table([["名称", "类别", "型号", "数量", "单位", "序列号", "位置"], *rows]) if rows else "还没有登记")
-        return go(cfg, "open", folder, "--tool", "device", "--", "status", folder) if shutil.which("device") else 0
+        return go(cfg, "open", folder, "--tool", "device", "--", "list", folder) if shutil.which("device") else 0
     if what == "切换方式" or (what in ("登记设备", "登记材料") and current == "不管理"):
         got = choose("设备管理", list(model.DEVICE_MODES))
         if not got or go(cfg, "edit", folder, "--set", f"设备管理={got}") or what == "切换方式" or got == "不管理":
@@ -213,7 +213,7 @@ def devices(cfg: Config, folder: str) -> int:
         default = Path(folder) / cfg["分类目录"].get("照片", "现场照片")
         got = ask("照片目录", str(default))
         place = str(Path(shlex.split(got)[0] if got != str(default) else got).expanduser().absolute())
-        return device("scan", place, "--project", folder) if what == "识别照片" else device("batch", "--from", "photos", place, "--project", folder)
+        return device("scan", place, "--project", folder) if what == "识别照片" else device("platform", "export", place, "--from", "photos", "--project", folder)
     if what == "生成验收单":
         return device("accept", folder)
     if what == "登记变更":
@@ -227,7 +227,7 @@ def devices(cfg: Config, folder: str) -> int:
         if extra and not value:
             return 0
         note = ask("原因，回车跳过")
-        return device("change", folder, ident, kind, *([extra[0], value] if extra else []), *(["--note", note] if note else []))
+        return device("install" if kind in ("移机", "拆除") else "service", folder, ident, kind, *([extra[0], value] if extra else []), *(["--note", note] if note else []))
     return 0
 
 
@@ -320,7 +320,7 @@ def tool(cfg: Config, folder: str) -> int:
     name = choose("命令", list(external.TOOLS))
     if not name:
         return 0
-    subprocess.run([external.probe(cfg, name, ["list"] if name == "doc" else ["status"] if name == "device" else ["find"]), "--help"], check=False)
+    subprocess.run([external.probe(cfg, name, ["list"] if name == "doc" else ["list"] if name == "device" else ["find"]), "--help"], check=False)
     try:
         args = shlex.split(ask(f"{name} 后面的内容，回车取消"))
     except ValueError as e:

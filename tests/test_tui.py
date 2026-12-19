@@ -19,7 +19,12 @@ name, args = Path(sys.argv[0]).name, sys.argv[1:]
 with open(os.environ["FAKE_LOG"], "a") as f:
     f.write(json.dumps([name, args, os.environ.get("TIDY_WORK"), os.getcwd(), os.environ.get("XDG_STATE_HOME"), os.environ.get("TIDY_OUTPUT")], ensure_ascii=False) + "\n")
 if "--help" in args:
-    sys.exit(0 if args[0] in ("list", "fill", "use", "new", "status", "scan", "batch", "accept", "change", "find") else 2)
+    if name == "doc" and args[0] == "fill" and os.environ.get("FAKE_DOC") == "new":
+        print("  -y, --yes   跳过确认，直接执行")
+    sys.exit(0 if args[0] in ("list", "fill", "use", "new", "scan", "platform", "accept", "install", "service", "find") else 2)
+if name == "doc" and args[0] == "fill" and len(args) > 2:
+    if ("-y" in args) != (os.environ.get("FAKE_DOC") == "new"):
+        sys.exit(3 if "-y" not in args else "doc：不认识 -y")
 if args == ["list"]:
     print("合同    购销合同  项目合同\n报价采购  报价单\n清单    设备清单\n施工    开工报告\n\n说明  一行说明")
 elif args[0] == "fill" and len(args) == 2:
@@ -147,9 +152,28 @@ def test_cli_document(made, work, cfg, run, tools):
     got = json.loads(next(f for f in made.rglob("*草稿*") if f.is_file()).read_text())
     assert got["乙方名称"] == "某客户" and got["税率"] == "9%" and "甲方名称" not in got
     assert "没有这些空" in run("add", "滨江", "--root", work, "--doc", "购销合同", "--fill", "没有的=1", code=2)
-    before = snapshot(made)
-    run("add", "滨江", "--root", work, "--doc", "报价单", "--dry-run")
-    assert snapshot(made) == before
+
+
+@pytest.mark.parametrize("version", ["old", "new"])
+def test_doc_fill_gets_yes_only_after_confirmation(version, made, work, run, js, tools, monkeypatch):
+    """新版 doc fill 没有 -y 就退出 3，旧版不认识 -y；预览和没确认时都不生成。"""
+    monkeypatch.setenv("FAKE_DOC", version)
+    fills = lambda: [c[1] for c in tools() if c[1][0] == "fill" and len(c[1]) > 2 and "--help" not in c[1]]
+    args = ("add", "滨江", "--root", work, "--doc", "报价单")
+    before, ops = snapshot(made), len(journal.operations())
+    out = run(*args, "-n") + run(*args, "-n", "-y")
+    assert "草稿" in out and "没填" in out and "税率" in out
+    assert "没有执行" in run(*args, code=3) and js(*args, code=3)["已执行"] is False
+    assert snapshot(made) == before and len(journal.operations()) == ops and fills() == []
+    run(*args, "-y")
+    [call] = fills()
+    assert ("-y" in call) == (version == "new") and [f for f in made.rglob("*草稿*") if f.is_file()]
+
+
+def test_external_not_run_is_not_a_failure(made, work, run, tools, tmp_path):
+    (tmp_path / "bin/device").write_text('#!/bin/sh\n[ "$2" = --help ] && exit 0\nexit 3\n')
+    out = run("open", "滨江", "--root", work, "--tool", "device", "--", "accept", made, code=3)
+    assert "没有执行" in out and "-y" in out and journal.operations()[0]["status"] == "未执行"
 
 
 def test_devices_go_into_the_list(made, work, cfg, run, tools):
@@ -171,6 +195,11 @@ def test_device_flow(made, cfg, play, tools):
     out = play("device", made, 7, "y")  # 验收单生成后，概览里的文件清单跟着刷新
     assert "刷新概览" in out and (made / "合同.docx").exists()
     play("device", made, 5, "")
+    play("device", made, 6, "")
+    play("device", made, 8, "序列号 SN1", "移机", "大厅", "")
+    play("device", made, 8, "序列号 SN1", "维修", "漏报")
+    assert [c[1][:2] for c in tools() if c[0] == "device" and "--help" not in c[1]][-3:] == [
+        ["platform", "export"], ["install", str(made)], ["service", str(made)]]
     calls = [c for c in tools() if c[0] == "device" and "--help" not in c[1]]
     assert all(str(made) in c[1] and c[2] == str(cfg.root) for c in calls)
 
@@ -314,6 +343,8 @@ def test_numbered_menu_keeps_root(made, work, decoy, tools, monkeypatch, capsys)
     answers = iter(["1", str(note), "菜单里记的", "y", "g", "", "q"])
     monkeypatch.setattr("builtins.input", lambda *_: next(answers))
     assert cli.main(["--root", str(work)]) == 0
+    out = capsys.readouterr().out
+    assert "1 个项目，进行中 1" in out and "下一步  project list" in out
     assert "菜单里记的" in (made / "项目概览.md").read_text()
 
 
@@ -350,6 +381,15 @@ def test_undo_never_crosses_roots(made, work, decoy, run, tmp_path):
     assert "另一个根目录" in run("undo", op["id"], "--root", other, "--yes", code=2)
     assert op["id"] not in run("history", "--root", other)
     run("undo", "--root", work, "--yes")
+
+
+def test_fzf_header_shows_state_and_next_key(made, work, cfg, tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("PROJECT_TUI_STATE", str(tmp_path))
+    (work / "乙公司/01_客户项目/深圳_空楼").mkdir()
+    tui._rows(cfg)
+    assert (tmp_path / "now").read_text().startswith("2 个项目，进行中 1，待处理") and "下一步  " in (tmp_path / "now").read_text()
+    script = tui.SCRIPT.read_text()
+    assert '--header="$now"' in script and "transform-header" in script
 
 
 def test_linked_folders_only_for_the_configured_root(tmp_path, work, decoy):

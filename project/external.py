@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -31,6 +32,16 @@ def rehearsal() -> Path:
 
 def probe(cfg: Config, tool: str, args: list[str]) -> str:
     """命令的路径；没有这个命令或子命令时报错。"""
+    return _ask(cfg, tool, args)[0]
+
+
+def offers(cfg: Config, tool: str, command: str, option: str) -> bool:
+    """这个子命令的 --help 里有没有某个选项。"""
+    return bool(re.search(rf"(?<![\w-]){re.escape(option)}(?![\w-])", _ask(cfg, tool, [command])[1]))
+
+
+def _ask(cfg: Config, tool: str, args: list[str]) -> tuple[str, str]:
+    """→ (命令的路径, 子命令的帮助)。"""
     if tool not in TOOLS:
         raise ProjectError(f"只能调用 {'、'.join(TOOLS)}")
     if tool == "tidy" and not cfg.main and args[:1] != ["find"]:
@@ -46,7 +57,7 @@ def probe(cfg: Config, tool: str, args: list[str]) -> str:
         raise ProjectError(f"{tool} 运行不了：{e}") from e
     if ready.returncode:
         raise ProjectError(f"{tool} 没有子命令「{args[0]}」：\n{(ready.stderr or ready.stdout).strip()[:500]}")
-    return path
+    return path, ready.stdout
 
 
 def capture(cfg: Config, at: Path, tool: str, args: list[str]) -> tuple[int, str]:

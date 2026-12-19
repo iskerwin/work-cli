@@ -16,7 +16,7 @@ pytestmark = pytest.mark.skipif(not shutil.which("zsh"), reason="没有 zsh")
 
 
 def test_file_is_up_to_date(run):
-    assert (FOLDER / "_project").read_text() == run("--print-completion")
+    assert (FOLDER / "_project").read_text() == run("--print-completion") == run("--print-completion", "zsh")
 
 
 def tab(line: str, home: Path) -> str:

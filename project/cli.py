@@ -1,4 +1,4 @@
-"""命令行：12 个一级命令。会改文件的命令先列预览；--yes 直接执行，--dry-run 只看，--json 给脚本和 AI。"""
+"""命令行：12 个一级命令。会改文件的命令先列预览；-y 直接执行，-n 只预览，--json 给脚本和 AI。"""
 from __future__ import annotations
 
 import argparse
@@ -11,23 +11,28 @@ import subprocess
 import sys
 import tempfile
 import unicodedata
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
 from ruamel.yaml import YAML, YAMLError
 
-from . import ProjectError, actions, config, describe, docs, excel, external, index, journal, model, naming, overview, progress
+from . import ProjectError, actions, config, describe, docs, excel, external, home, index, journal, model, naming, overview, progress
 from .config import Config
 from .journal import Plan
 from .model import Project
 
-NOT_RUN = 3  # 只预览、没有执行（缺确认）
+NOT_RUN = 3  # 没有执行：没有确认，或非交互时缺 -y（-n 是要求只看，退出码 0）
 COMMANDS = {
     "list": "列出和筛选项目，导出汇总或更新台账", "show": "查看项目资料、进度和待处理事项", "new": "新建项目",
     "adopt": "接管已有的项目文件夹", "edit": "修改字段、状态、资料要求和待办", "check": "检查缺失、逾期和待确认",
     "add": "归档文件，制作文档，登记设备，记备注", "progress": "管理进度，导出和回填 Excel", "open": "打开项目，或在项目里运行 doc、device、tidy",
     "config": "查看、修改配置，升级资料模板", "history": "查看操作历史", "undo": "撤销指定操作（先检查后续改动）",
 }
+
+
+GROUPS = [("日常", ["list", "show", "new", "edit", "check"]), ("资料与进度", ["add", "progress", "open"]),
+          ("接管与设置", ["adopt", "config"]), ("历史与撤销", ["history", "undo"])]
 
 
 # ── 输出 ──────────────────────────────────────────
@@ -67,8 +72,29 @@ def choose(question: str, options: list[str], default: str = "") -> str:
             return options[int(got) - 1]
 
 
-def finish(a: argparse.Namespace, plans: Plan | list[Plan]) -> int:
-    """预览 → 确认 → 执行，执行后更新索引。"""
+def confirmed(a: argparse.Namespace, question: str) -> bool:
+    """-n 不执行；-y 直接执行；终端里问一句；非交互或 --json 缺 -y 时不执行。"""
+    if a.dry_run or a.yes:
+        return not a.dry_run
+    if a.json or not tty():
+        if not a.json:  # JSON 里有「已执行」
+            print("没有执行；确认无误后加 -y", file=sys.stderr)
+        return False
+    if ask(f"{question}[y/N]").lower() in ("y", "yes", "是"):
+        return True
+    print("已取消，没有执行", file=sys.stderr)
+    return False
+
+
+def stopped(a: argparse.Namespace) -> int:
+    """没有执行时的退出码。"""
+    if a.dry_run and not a.json:
+        print("（仅预览，没有执行）")
+    return 0 if a.dry_run else NOT_RUN
+
+
+def finish(a: argparse.Namespace, plans: Plan | list[Plan], make: Callable[[], Plan] | None = None) -> int:
+    """预览 → 确认 → 执行，执行后更新索引。make：确认后才能得出真正的步骤时，用它换掉预览里的计划。"""
     plans = [p for p in (plans if isinstance(plans, list) else [plans])]
     work = [p for p in plans if p.steps]
     result = {"预览": [{"操作": p.title, "步骤": p.lines()} for p in plans], "已执行": False, "历史": []}
@@ -81,11 +107,8 @@ def finish(a: argparse.Namespace, plans: Plan | list[Plan]) -> int:
         if a.json:
             dump(result)
         return 0
-    go = a.yes and not a.dry_run
-    if not go and not a.dry_run and not a.json and tty():
-        go = ask("执行以上改动？[y/N]").lower() == "y"
-    if go:
-        for p in work:
+    if go := confirmed(a, "执行以上改动？"):
+        for p in [make()] if make else work:
             try:
                 result["历史"].append(journal.apply(p))
             except ProjectError as e:
@@ -98,9 +121,7 @@ def finish(a: argparse.Namespace, plans: Plan | list[Plan]) -> int:
         dump(result)
     elif go:
         print(f"✓ 完成；撤销：project undo {result['历史'][-1]}")
-    elif not a.dry_run:
-        print("没有执行；确认无误后加 --yes", file=sys.stderr)
-    return 0 if go or a.dry_run else NOT_RUN
+    return 0 if go else stopped(a)
 
 
 # ── 取项目 ──────────────────────────────────────────
@@ -323,6 +344,9 @@ def cmd_edit(a, cfg: Config) -> int:
     if not (values or a.material or added or a.remove_material or a.done or a.confirm or a.apply or a.refresh):
         if not tty() or a.json:
             raise ProjectError("写要改什么，例如 --set 客户=某某 或 --status 待实施")
+        if a.dry_run:
+            print(f"会用编辑器打开 {p.folder / overview.NAME}")
+            return stopped(a)
         subprocess.run([*shlex.split(os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi"), str(p.folder / overview.NAME)], check=False)
         p = model.load(p.folder, cfg)
         for line in p.pending():
@@ -376,14 +400,29 @@ def _make(a, cfg: Config, p: Project) -> int:
     values |= docs.given(form, pairs(a.fill, "--fill"))
     values = {k: v for k, v in values.items() if v not in ("", None)}
     with tempfile.TemporaryDirectory(prefix="project-doc-") as tmp:
-        out, command, code, text = docs.fill(cfg, form, values, Path(tmp))
-        plan = actions.archive(p, [out], f"{a.name or a.doc}_草稿", a.kind, a.category or "")
-        plan.title = f"制作文档 {a.doc} 到 {p.name}"
+        ran: list[tuple[list[str], int, str]] = []
+
+        def draft(project: Project, source: Path) -> Plan:
+            plan = actions.archive(project, [source], f"{a.name or a.doc}_草稿", a.kind, a.category or "")
+            plan.title = f"制作文档 {a.doc} 到 {p.name}"
+            return plan
+
+        def make() -> Plan:
+            out, *result = docs.fill(cfg, form, values, Path(tmp))
+            ran.append(tuple(result))
+            return draft(model.load(p.folder, cfg), out)
+
+        # 预览时不运行 doc，用占位文件排出归档步骤；确认后才真的生成
+        holder = docs.target(form, Path(tmp) / "预览")
+        holder.parent.mkdir()
+        holder.write_bytes(b"project preview")
+        plan = draft(p, holder)
         plan.notes += [f"填入 {k}：{len(v)} 行" if isinstance(v, list) else f"填入 {k}：{v}" for k, v in values.items()]
-        plan.notes += [line.strip() for line in text.splitlines() if "没填" in line]
+        if left := [k for k in form.fields if k not in values]:
+            plan.notes.append(f"没填：{'、'.join(left)}")
         plan.notes.append(f"填好后归档成正式文件：project add {p.name} <草稿> --as {a.name or a.doc}")
-        done = finish(a, plan)
-        if done == 0 and not a.dry_run:
+        done = finish(a, plan, make)
+        for command, code, text in ran:
             # 还有空没填时 doc 的退出码是 1，文件已经生成，不算失败
             journal.external(f"外部命令 doc fill {a.doc}", p.folder, command, code, text, done=True)
     return done
@@ -461,7 +500,10 @@ def _tool(a, cfg: Config, folder: Path) -> int:
     index.scan(cfg)
     if not a.json:
         print(out, end="")
-        print(f"{'✓' if code == 0 else '✗'} {a.tool} 退出码 {code}，已记入历史 {op}；它的改动由它自己撤销")
+        if code == NOT_RUN:
+            print(f"· {a.tool} 没有执行（缺确认），已记入历史 {op}；要直接执行，把 -y 写在 -- 后面它自己的参数里")
+        else:
+            print(f"{'✓' if code == 0 else '✗'} {a.tool} 退出码 {code}，已记入历史 {op}；它的改动由它自己撤销")
         if not cfg.main:
             print(f"  演练目录：{a.tool} 的撤销记录和产物在 {external.rehearsal()}")
     refreshed = ""
@@ -471,8 +513,8 @@ def _tool(a, cfg: Config, folder: Path) -> int:
         if plan.steps and a.json:
             refreshed = journal.apply(plan) if a.yes else ""
             index.scan(cfg)
-        elif plan.steps:
-            finish(a, plan)
+        elif plan.steps and finish(a, plan) == NOT_RUN:
+            print(f"没有执行的只是刷新概览，{a.tool} 的改动已经完成；要一起刷新，把 -y 也写在 --tool 前面")
     if a.json:
         dump({"退出码": code, "输出": out, "历史": op, "文件有变动": changed, "刷新概览": refreshed})
     return code
@@ -486,8 +528,8 @@ def cmd_open(a, cfg: Config) -> int:
     if not target.exists():
         raise ProjectError(f"没有 {target}")
     index.used(folder)
-    if a.print or a.json:
-        dump({"路径": str(target)}) if a.json else print(target)
+    if a.print or a.json or a.dry_run:
+        dump({"路径": str(target)}) if a.json else print(target if a.print else f"会打开 {target}")
         return 0
     return subprocess.run(["open", str(target)], check=False).returncode
 
@@ -577,18 +619,15 @@ def cmd_undo(a, cfg: Config) -> int:
         if go:
             journal.undo(op)
         dump({"编号": op["id"], "操作": op["title"], "冲突": why, "已撤销": go})
-        return 1 if why else 0 if go or a.dry_run else NOT_RUN
+        return 2 if why else 0 if go or a.dry_run else NOT_RUN
     print(f"撤销 {op['id']}  {op['title']}")
     for s in reversed(op["steps"]):
         if s["kind"] != "external":
             print(f"  退回 {journal.Step(**{k: s[k] for k in ('kind', 'path', 'source', 'note', 'before')}).line()}")
     if why:
         raise ProjectError("不能撤销：\n  " + "\n  ".join(why))
-    if a.dry_run:
-        return 0
-    if not a.yes and not (tty() and ask("撤销？[y/N]").lower() == "y"):
-        print("没有撤销；确认无误后加 --yes", file=sys.stderr)
-        return NOT_RUN
+    if not confirmed(a, "撤销？"):
+        return stopped(a)
     journal.undo(op)
     print("✓ 已撤销")
     return 0
@@ -678,13 +717,19 @@ def parser() -> Parser:
     write = argparse.ArgumentParser(add_help=False)
     write.add_argument("-y", "--yes", action="store_true", help="跳过确认，直接执行")
     write.add_argument("-n", "--dry-run", action="store_true", help="仅预览改动，不执行")
-    top = Parser(prog="project", parents=[common], description="project：管理客户项目的资料、进度和状态",
-                 epilog="不带参数进入选择界面。会改文件的命令先列出预览，非交互时需加 --yes 才执行；退出码 3 表示仅预览、没有执行。\n"
-                        "--describe、--describe-commands 供 can 读取，--print-completion 输出 zsh 补全。")
-    sub = top.add_subparsers(dest="command", metavar="<命令>", title="命令", parser_class=Parser)
+    groups = "\n\n".join(f"{g}\n" + "\n".join(f"  project {pad(n, 10)}{COMMANDS[n]}" for n in names) for g, names in GROUPS)
+    top = Parser(prog="project", parents=[common], usage="project [<命令>] [-h] [--root 目录] [--json]",
+                 description=f"project：管理客户项目的资料、进度和状态\n\n  project           打开选择界面（非交互时显示现状和下一步）\n\n{groups}",
+                 epilog=describe.shown("") + "\n\n会改文件的命令先列出预览，确认后执行；-n 仅预览，-y 跳过确认（检查照做）。\n"
+                        "退出码：0 完成或仅预览，1 有待处理事项或冲突，2 出错，3 没有执行（没有确认，或非交互时缺 -y），130 中断。\n"
+                        "open --tool 返回外部命令自己的退出码，它的 -n、-y 写在 -- 后面。\n\n"
+                        "project <命令> -h 查看每个命令的用法。\n"
+                        "--describe、--describe-commands 供 can 读取，--print-completion zsh 输出 zsh 补全（zsh 可省略）。")
+    sub = top.add_subparsers(dest="command", metavar="<命令>", help=argparse.SUPPRESS, parser_class=Parser)
 
     def cmd(name: str, *parents) -> Parser:
-        c = sub.add_parser(name, help=COMMANDS[name], description=f"project {name}：{COMMANDS[name]}", parents=[common, *parents])
+        c = sub.add_parser(name, help=COMMANDS[name], description=f"project {name}：{COMMANDS[name]}", parents=[common, *parents],
+                           epilog=describe.shown(name))
         c.set_defaults(run=globals()[f"cmd_{name}"])
         return c
 
@@ -789,7 +834,7 @@ def main(argv: list[str] | None = None) -> int:
             from . import tui
 
             return tui.helper(argv[1:])
-        if argv in (["--describe"], ["--describe-commands"], ["--print-completion"]):
+        if argv in (["--describe"], ["--describe-commands"], ["--print-completion"], ["--print-completion", "zsh"]):
             describe.emit(argv[0], parser())
             return 0
         tool: list[str] = []
@@ -802,14 +847,16 @@ def main(argv: list[str] | None = None) -> int:
         for key, value in (("root", None), ("json", False), ("yes", False), ("dry_run", False)):
             if not hasattr(a, key):
                 setattr(a, key, value)
+        a.cfg = config.load(a.root)
+        index.preview = a.dry_run
         if a.command is None:
-            if not tty():
-                parser().print_help()
+            now = home.status(a.cfg)
+            if a.json or not tty() or not now["已配置"]:
+                dump(now) if a.json else print(home.text(now))
                 return 0
             from . import tui
 
-            return tui.run(config.load(a.root))
-        a.cfg = config.load(a.root)
+            return tui.run(a.cfg)
         journal.scope(a.cfg.root)
         return a.run(a, a.cfg)
     except (ProjectError, YAMLError, OSError) as e:

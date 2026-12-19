@@ -44,16 +44,41 @@ class Row:
                 "待处理": [f"{i['kind']}：{i['text']}" for i in self.issues]}
 
 
+preview = False  # 仅预览（-n）时为真：索引只在内存里更新，也不记「最近使用」
+
+
+def _schema(db: sqlite3.Connection) -> None:
+    if db.execute("PRAGMA user_version").fetchone()[0] != VERSION:
+        db.executescript(f"DROP TABLE IF EXISTS projects; DROP TABLE IF EXISTS recent;"
+                         f"CREATE TABLE projects (folder TEXT PRIMARY KEY, mark TEXT, managed INTEGER, fields TEXT, issues TEXT);"
+                         f"CREATE TABLE recent (folder TEXT PRIMARY KEY, used TEXT); PRAGMA user_version={VERSION};")
+
+
+def _copy() -> sqlite3.Connection | None:
+    """现有索引的内存副本，不碰磁盘上的；没有或读不出时为 None。"""
+    path, db = config.state_dir() / "index.sqlite", sqlite3.connect(":memory:")
+    try:
+        with closing(sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True, timeout=10)) as disk:
+            disk.backup(db)
+        if db.execute("PRAGMA user_version").fetchone()[0] == VERSION:
+            return db
+    except sqlite3.Error:
+        pass
+    db.close()
+    return None
+
+
 def _connect() -> sqlite3.Connection:
+    if preview:
+        db = _copy() or sqlite3.connect(":memory:")
+        _schema(db)
+        return db
     path = config.state_dir() / "index.sqlite"
     path.parent.mkdir(parents=True, exist_ok=True)
     for again in (False, True):
         db = sqlite3.connect(path, timeout=10)
         try:
-            if db.execute("PRAGMA user_version").fetchone()[0] != VERSION:
-                db.executescript(f"DROP TABLE IF EXISTS projects; DROP TABLE IF EXISTS recent;"
-                                 f"CREATE TABLE projects (folder TEXT PRIMARY KEY, mark TEXT, managed INTEGER, fields TEXT, issues TEXT);"
-                                 f"CREATE TABLE recent (folder TEXT PRIMARY KEY, used TEXT); PRAGMA user_version={VERSION};")
+            _schema(db)
             return db
         except sqlite3.DatabaseError:
             db.close()
@@ -61,6 +86,17 @@ def _connect() -> sqlite3.Connection:
                 raise
             path.unlink(missing_ok=True)  # 索引坏了就重建
     raise AssertionError
+
+
+def saved(cfg: Config) -> list[Row] | None:
+    """上次检查的结果，不重新扫描；这个根目录还没检查过时为 None。"""
+    if (db := _copy()) is None:
+        return None
+    with closing(db):
+        rows = [Row(p, p.parent.parent.name, bool(managed), json.loads(fields), json.loads(issues))
+                for f, managed, fields, issues in db.execute("SELECT folder, managed, fields, issues FROM projects ORDER BY folder")
+                if cfg.root in (p := Path(f)).parents]
+    return rows or None
 
 
 def scan(cfg: Config, today: date | None = None) -> tuple[list[Row], int]:
@@ -105,6 +141,8 @@ def _read(folder: Path, cfg: Config, files: list[str], today: date) -> tuple[boo
 
 
 def used(folder: Path) -> None:
+    if preview:
+        return
     with closing(_connect()) as db, db:
         db.execute("INSERT OR REPLACE INTO recent VALUES (?,?)", (str(folder), datetime.now().isoformat(timespec="microseconds")))
 

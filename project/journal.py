@@ -220,7 +220,7 @@ def external(title: str, project: Path, command: list[str], code: int, output: s
     with lock():
         op = _open(title, str(project))
         op["steps"] = [asdict(Step("external", " ".join(command), note=f"退出码 {code}")) | {"data": "", "output": output[-4000:]}]
-        op["status"] = "完成" if (code == 0 if done is None else done) else "失败"
+        op["status"] = "完成" if (code == 0 if done is None else done) else "未执行" if code == 3 else "失败"
         _save(op)
         return op["id"]
 
