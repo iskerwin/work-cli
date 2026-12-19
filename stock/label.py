@@ -25,10 +25,8 @@ def find(db: Db, names: list[str]) -> list[dict]:
     return out
 
 
-def write(labels: list[dict], path: Path) -> Path:
-    path = path.expanduser()
-    if path.exists():
-        raise StockError(f"{path} 已存在，不覆盖")
+def render(labels: list[dict], path: Path) -> bytes:
+    """按文件后缀排好内容，不写文件。"""
     if not labels:
         raise StockError("没有要打印的标签")
     if path.suffix.lower() == ".png":
@@ -36,15 +34,10 @@ def write(labels: list[dict], path: Path) -> Path:
             raise StockError("PNG 一次只能一张；多张用 .html")
         data = io.BytesIO()
         segno.make(labels[0]["内容"], error="m").save(data, kind="png", scale=10, border=4)
-        raw = data.getvalue()
-    elif path.suffix.lower() == ".html":
+        return data.getvalue()
+    if path.suffix.lower() == ".html":
         cards = "".join(f"<div>{segno.make(x['内容'], error='m').svg_inline(scale=3, border=2)}<p><b>{html.escape(x['名称'])}</b><br>{html.escape(x['编号'])}<br>{html.escape(str(x['说明']))}</p></div>" for x in labels)
-        raw = ("<!doctype html><html lang='zh-CN'><meta charset='utf-8'><title>标签</title><style>@page{margin:8mm}body{font:9pt sans-serif;display:flex;flex-wrap:wrap;gap:3mm;margin:0}"
+        return ("<!doctype html><html lang='zh-CN'><meta charset='utf-8'><title>标签</title><style>@page{margin:8mm}body{font:9pt sans-serif;display:flex;flex-wrap:wrap;gap:3mm;margin:0}"
                "div{display:flex;align-items:center;width:62mm;height:28mm;border:1px dashed #999;box-sizing:border-box;overflow:hidden;break-inside:avoid}svg{width:26mm;height:26mm;flex:none}"
                f"p{{margin:0;overflow-wrap:anywhere}}</style><body>{cards}</body></html>").encode()
-    else:
-        raise StockError("标签文件要以 .html 或 .png 结尾")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "xb") as f:
-        f.write(raw)
-    return path
+    raise StockError("标签文件要以 .html 或 .png 结尾")

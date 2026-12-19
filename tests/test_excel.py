@@ -75,7 +75,7 @@ def test_count_round_trip(sh, js, tmp_path):
     sh("inventory", "add", "水晶头", "100", "--price", "1", "-y")
     sh("inventory", "add", "网线", "1箱", "--price", "610", "-y")
     f = tmp_path / "盘点.xlsx"
-    sh("inventory", "count", f, "--export")
+    sh("inventory", "count", f, "--export", "-y")
     wb = load_workbook(f)
     ws = wb.active
     col = {c.value: c.column for c in ws[1]}
@@ -89,7 +89,7 @@ def test_count_round_trip(sh, js, tmp_path):
     sh("inventory", "count", f, "-y", code=1)
     assert js("report", "盘点")[0]["差异"] == "-3"
     g = tmp_path / "二.xlsx"
-    sh("inventory", "count", g, "--export")
+    sh("inventory", "count", g, "--export", "-y")
     wb = load_workbook(g)
     for r in range(2, wb.active.max_row + 1):
         wb.active.cell(r, col["实盘"], 1)
@@ -101,7 +101,7 @@ def test_count_round_trip(sh, js, tmp_path):
 @pytest.mark.parametrize("kind", list(excel.KIND))
 def test_every_template_reads_back(kind, sh, tmp_path):
     f = tmp_path / f"{kind}.xlsx"
-    sh("adopt", kind, f, "--template")
+    sh("adopt", kind, f, "--template", "-y")
     assert "没有数据" in sh("adopt", kind, f, "-n", code=2)
 
 

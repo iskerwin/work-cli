@@ -225,7 +225,7 @@ _stock_35() {
 
 _stock() {
   if (( CURRENT == 2 )); then
-    if [[ $PREFIX == -* ]]; then _arguments '(-h --help)-h[显示用法]' '(-h --help)--help[显示用法]' '(--describe)--describe[输出登记的任务（供 can 读取）]' '(--describe-commands)--describe-commands[输出命令结构 JSON（供 can 读取）]' '(--print-completion)--print-completion[输出 zsh 补全脚本]'; return; fi
+    if [[ $PREFIX == -* ]]; then _arguments '(-h --help)-h[显示用法]' '(-h --help)--help[显示用法]' '(--json)--json[输出 JSON]' '(--describe)--describe[输出登记的任务（供 can 读取）]' '(--describe-commands)--describe-commands[输出命令结构 JSON（供 can 读取）]' '(--print-completion)--print-completion[输出 zsh 补全脚本]'; return; fi
     local -a found=( 'list:列出物品、库存、采购单和资料' 'show:查看物品、单据、批次、设备或项目详情' 'item:管理物品、条码、包装换算和标签' 'supplier:管理供应商档案' 'purchase:管理需求、计划、采购单和供应商退货' 'inventory:办理入库、领用、退库、借还、调拨和盘点' 'settle:登记付款、退款、发票和报销' 'price:登记报价，比价和测算成本' 'scan:识别单据和条码，确认后入账' 'report:查看报表和提醒，导出 Excel' 'adopt:导入 Excel 资料、期初和历史采购' 'config:管理公司、位置、项目、设置和备份' 'history:查看操作历史' 'undo:冲销指定单据（有后续单据时先列出）' )
     _describe -V -t commands 命令 found; return
   fi
@@ -235,6 +235,8 @@ _stock() {
       _arguments -s -S '(-h --help)-h[显示用法]' \
         '(-h --help)--help[显示用法]' \
         '(--json)--json[输出 JSON]' \
+        '(-n --dry-run)-n[仅预览改动，不执行]' \
+        '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
         '::内容:_stock_1' \
         '*:关键词: ' \
         '(--owner)--owner[指定所有者公司]:公司: ' \
@@ -292,6 +294,10 @@ _stock() {
           _arguments -s -S '(-h --help)-h[显示用法]' \
             '(-h --help)--help[显示用法]' \
             '(--json)--json[输出 JSON]' \
+            '(-n --dry-run)-n[仅预览改动，不执行]' \
+            '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+            '(-y --yes)-y[跳过确认，直接执行]' \
+            '(-y --yes)--yes[跳过确认，直接执行]' \
             '*:编号: ' \
             '(--out)--out[保存为 .html（可打印多张）或 .png（单张）]:文件:_files'
           ;;
@@ -913,6 +919,8 @@ _stock() {
           _arguments -s -S '(-h --help)-h[显示用法]' \
             '(-h --help)--help[显示用法]' \
             '(--json)--json[输出 JSON]' \
+            '(-n --dry-run)-n[仅预览改动，不执行]' \
+            '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
             '::物品: ' \
             '::数量: ' \
             '*--line[添加一行明细（可重复）]:字段=值,…:_stock_21' \
@@ -1006,6 +1014,8 @@ _stock() {
       _arguments -s -S '(-h --help)-h[显示用法]' \
         '(-h --help)--help[显示用法]' \
         '(--json)--json[输出 JSON]' \
+        '(-n --dry-run)-n[仅预览改动，不执行]' \
+        '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
         '::报表:_stock_29' \
         '(--owner)--owner[指定所有者公司]:公司: ' \
         '(--location)--location[指定存放位置]:位置: ' \
@@ -1107,17 +1117,21 @@ _stock() {
           _arguments -s -S '(-h --help)-h[显示用法]' \
             '(-h --help)--help[显示用法]' \
             '(--json)--json[输出 JSON]' \
+            '(-n --dry-run)-n[仅预览改动，不执行]' \
+            '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+            '(-y --yes)-y[跳过确认，直接执行]' \
+            '(-y --yes)--yes[跳过确认，直接执行]' \
             '::文件:_files'
           ;;
         restore)
           _arguments -s -S '(-h --help)-h[显示用法]' \
             '(-h --help)--help[显示用法]' \
             '(--json)--json[输出 JSON]' \
-            ':文件:_files' \
             '(-n --dry-run)-n[仅预览改动，不执行]' \
             '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
             '(-y --yes)-y[跳过确认，直接执行]' \
-            '(-y --yes)--yes[跳过确认，直接执行]'
+            '(-y --yes)--yes[跳过确认，直接执行]' \
+            ':文件:_files'
           ;;
       esac
       ;;

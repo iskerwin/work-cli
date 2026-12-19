@@ -139,7 +139,7 @@ def test_real_fzf(ui, sh):
         os.write(main, "甲公司\r".encode())
         until("客户提供")
         os.write(main, b"\r")
-        until("确认执行")
+        until("执行以上改动")
         os.write(main, b"y\r")
         until("按任意键返回")
         os.write(main, b" ")

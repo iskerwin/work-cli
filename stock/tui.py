@@ -6,6 +6,7 @@ import re
 import shlex
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -42,7 +43,7 @@ def ask(label: str, optional: bool = False, default: str = "") -> str:
 
 def yes(label: str, default: bool = False) -> bool:
     got = input(f"{label}？[{'Y/n' if default else 'y/N'}] ").strip().lower()
-    return default if not got else got == "y"
+    return default if not got else got in cli.YES
 
 
 def pick(label: str, options: list[tuple[str, str]], optional: bool = False, multi: bool = False):
@@ -416,6 +417,32 @@ def empty() -> list[str]:
                              if not db.val(sql)])
 
 
+# 新库按顺序要补的资料 → 命令
+FIRST = {"new-company": "stock config company <公司名>（先登记自己的公司）", "new-location": "stock config location <仓库名>（先登记仓库）",
+         "new-supplier": "stock supplier add <供应商>（先登记供应商）", "new-item": "stock item add <物品> --set 单位=个（先登记物品）"}
+
+
+def status() -> dict[str, str]:
+    """现状和下一步：只数数，不列物品、供应商和金额。"""
+    if not D.db_path().is_file():
+        return {"数据库": "还没有，第一次登记时创建", "下一步": FIRST["new-company"]}
+    try:
+        missing, pending = empty(), len(query(reports.reminders))
+        out = {"库存": query(lambda db: f"{db.val('SELECT count(*) FROM item')} 种物品，{db.val('SELECT count(*) FROM supplier')} 家供应商"), "待处理": f"{pending} 项"}
+    except (StockError, sqlite3.DatabaseError) as e:
+        return {"数据库": f"读不了：{e}", "下一步": "stock config restore <备份文件>（从备份恢复）"}
+    step = FIRST[missing[0]] if missing else "stock report（查看缺货、逾期、待付款和待开票）" if pending else "stock purchase add <物品> <数量> --supplier <供应商>（新建采购单）"
+    return out | {"下一步": step}
+
+
+def head() -> str:
+    """界面顶部的两行：现状；下一步和它在界面里的入口。"""
+    got = status()
+    step = got.pop("下一步")
+    tip = " · 直接 ↵ 选第一行" if step in FIRST.values() else " · 选「待处理」" if step.startswith("stock report") else " · 选「采购」" if step.startswith("stock purchase") else ""
+    return " · ".join(f"{k} {v}" for k, v in got.items()) + f"\n下一步 {step}{tip}"
+
+
 def rows(view: str) -> list[str]:
     if view == "常用":
         return [*dict.fromkeys([*empty(), *(("adopt", "template") if empty() else ()), *COMMON])]
@@ -483,7 +510,7 @@ def run_menu() -> int:
     view = "常用"
     while True:
         missing, keys = empty(), rows(view)
-        print(f"\n采购库存 · {view}" + (f" · 待处理 {len(query(reports.reminders))}" if not missing else " · 新库，先添加下面标着「先」的资料"))
+        print(f"\n{head()}\n\n采购库存 · {view}" + (f" · 待处理 {len(query(reports.reminders))}" if not missing else " · 新库，先添加下面标着「先」的资料"))
         for n, k in enumerate(keys, 1):
             print(f"{n:>3}  {text(k, missing)}")
         try:
@@ -529,6 +556,7 @@ def helper(argv: list[str]) -> int:
     elif what == "view":
         state.write_text(VIEWS[(VIEWS.index(view) + int(rest[0])) % len(VIEWS)], encoding="utf-8")
     elif what == "pending":
+        state.with_name("head").write_text(head(), encoding="utf-8")  # 每次回到列表都重新看现状
         print(len(query(reports.reminders)))
     elif what == "act":
         signal.signal(signal.SIGINT, signal.default_int_handler)

@@ -11,6 +11,7 @@ from . import db as D
 from .base import Conflict, StockError
 
 DONE, PENDING, FAILED, NOT_RUN, CANCELLED = 0, 1, 2, 3, 130
+YES = ("y", "yes", "是")  # 其他回答和回车都算不同意
 COMMANDS = {
     "list": "列出物品、库存、采购单和资料", "show": "查看物品、单据、批次、设备或项目详情", "item": "管理物品、条码、包装换算和标签", "supplier": "管理供应商档案", "purchase": "管理需求、计划、采购单和供应商退货",
     "inventory": "办理入库、领用、退库、借还、调拨和盘点", "settle": "登记付款、退款、发票和报销", "price": "登记报价，比价和测算成本", "scan": "识别单据和条码，确认后入账", "report": "查看报表和提醒，导出 Excel",
@@ -27,9 +28,25 @@ CALC = {"物品": "物品编号、条码或名称", "数量": "数量", "单价"
 COND = {"良品": "可以正常领用", "待检": "等待质检，不能领用", "损坏": "已损坏，等待退换或报废"}
 
 
+GROUPS = {  # 顶层 -h 按做事的顺序分组
+    "查看": ("list", "show", "report", "history"), "采购和库存": ("purchase", "inventory", "scan"), "结算和价格": ("settle", "price"),
+    "资料和设置": ("item", "supplier", "adopt", "config"), "撤销": ("undo",)}
+
+
 class Parser(argparse.ArgumentParser):
     def format_help(self) -> str:
-        """中文标题，按显示宽度对齐。"""
+        """中文标题，按显示宽度对齐；末尾是示例和写入的约定。"""
+        from .describe import EXAMPLES
+
+        tail = ["", "示例：", *(f"  {x}" for x in EXAMPLES[self.prog])]
+        if self.prog == "stock":
+            out = ["用法：stock [命令] [选项]", "", self.description, "", f"  {base.pad('stock', 12)}打开选择界面；非终端里只显示现状和下一步"]
+            for name, names in GROUPS.items():
+                out += ["", f"{name}：", *(f"  {base.pad(n, 12)}{COMMANDS[n]}" for n in names)]
+            out += ["", "选项：", *(f"  {base.pad(', '.join(x.option_strings), 24)}{x.help}" for x in self._actions if x.option_strings), *tail, "",
+                    "写入先列预览再确认：-n 仅预览，-y 跳过确认（照样检查）；非交互时没有 -y 不执行。",
+                    "退出码：0 完成或仅预览，1 冲突、重复或结果不完整，2 出错，3 没有确认、没有执行，130 取消。"]
+            return "\n".join(out) + "\n"
         subs = [x for x in self._actions if isinstance(x, argparse._SubParsersAction)]
         opts = [x for x in self._actions if x.option_strings]
         args = [x for x in self._actions if not x.option_strings and x not in subs]
@@ -49,6 +66,9 @@ class Parser(argparse.ArgumentParser):
         block("选项", [(", ".join(x.option_strings) + ("" if x.nargs == 0 else f" <{x.metavar}>"), x.help % {"prog": self.prog}) for x in opts])
         if self.epilog:
             out += ["", self.epilog]
+        out += tail
+        if any("--yes" in x.option_strings for x in opts):
+            out += ["", "写入前先列预览再确认；-n 不执行，返回 0；非交互时没有 -y 不执行，返回 3"]
         return "\n".join(out) + "\n"
 
     def error(self, message):
@@ -85,9 +105,16 @@ def _add(sub, name: str, text: str, run=None) -> Parser:
     return p
 
 
-def _writes(p: Parser, dated: bool = True, attach: bool = True) -> Parser:
+def _asks(p: Parser, yes: bool = True) -> Parser:
+    """yes=False：只在写明时另存一个新文件的查询命令，不问，但可以先看。"""
     p.add_argument("-n", "--dry-run", action="store_true", help="仅预览改动，不执行")
-    p.add_argument("-y", "--yes", action="store_true", help="跳过确认，直接执行")
+    if yes:
+        p.add_argument("-y", "--yes", action="store_true", help="跳过确认，直接执行")
+    return p
+
+
+def _writes(p: Parser, dated: bool = True, attach: bool = True) -> Parser:
+    _asks(p)
     p.add_argument("--expect", type=int, metavar="版本", help="指定预览时的库版本（之后有改动就停止）")
     if dated:
         p.add_argument("--date", metavar="日期", help="指定业务日期（默认今天）")
@@ -121,14 +148,15 @@ def _group(sub, name: str):
 
 
 def build() -> Parser:
-    top = Parser(prog="stock", description="采购、库存、结算和内部成本（不带参数打开选择界面）", add_help=False, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
+    top = Parser(prog="stock", description="采购、库存、结算和内部成本", add_help=False, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     top.add_argument("-h", "--help", action="help", help="显示用法")
+    top.add_argument("--json", action="store_true", help="输出 JSON")
     top.add_argument("--describe", action="store_true", help="输出登记的任务（供 can 读取）")
     top.add_argument("--describe-commands", action="store_true", help="输出命令结构 JSON（供 can 读取）")
     top.add_argument("--print-completion", action="store_true", help="输出 zsh 补全脚本")
     sub = top.add_subparsers(dest="command", metavar="命令", title="命令", parser_class=Parser)
 
-    p = _add(sub, "list", COMMANDS["list"], do_list)
+    p = _asks(_add(sub, "list", COMMANDS["list"], do_list), yes=False)
     words(p.add_argument("what", nargs="?", metavar="内容", default="物品", help="要列出的内容（默认物品）"), reports.LIST)
     p.add_argument("words", nargs="*", metavar="关键词", help="筛选关键词（需同时匹配）")
     _opts(p, "owner", "location", "project", "supplier")
@@ -144,7 +172,7 @@ def build() -> Parser:
     p = _writes(_add(g, "edit", "修改物品、条码或包装换算", do_master("item", False)), dated=False)
     p.add_argument("name", metavar="物品", help="物品编号、条码或名称")
     _master(p, "item", True)
-    p = _add(g, "label", "生成二维码标签（不改库存）", do_label)
+    p = _asks(_add(g, "label", "生成二维码标签（不改库存）", do_label))
     p.add_argument("names", nargs="+", metavar="编号", help="物品编号，或库存行编号（每段线、每台设备单独一张）")
     files(p.add_argument("--out", metavar="文件", required=True, help="保存为 .html（可打印多张）或 .png（单张）"))
 
@@ -285,7 +313,7 @@ def build() -> Parser:
     p = _add(g, "compare", "比较各供应商价格、历史最低和库存价", do_compare)
     p.add_argument("item", metavar="物品", help="物品编号、条码或名称")
     words(p.add_argument("--basis", metavar="口径", default="含税", help="指定比较口径（默认含税）"), pricing.BASIS)
-    p = _lines(_add(g, "calc", "测算内部成本和报价（不改库存）", do_calc), CALC)
+    p = _lines(_asks(_add(g, "calc", "测算内部成本和报价（不改库存）", do_calc), yes=False), CALC)
     _opts(p, "project", project="按项目的物料需求测算")
     words(p.add_argument("--source", metavar="来源", default="最近价", help="指定成本来源（默认最近价）"), pricing.SOURCE)
     p.add_argument("--factor", metavar="系数", default="", help="指定报价系数（默认 1.15）")
@@ -317,7 +345,7 @@ def build() -> Parser:
     p = _add(g, "code", "用扫码枪内容或照片查找物品", do_code)
     files(p.add_argument("text", metavar="条码", help="条码、二维码内容，或含条码的照片"))
 
-    p = _add(sub, "report", COMMANDS["report"], do_report)
+    p = _asks(_add(sub, "report", COMMANDS["report"], do_report), yes=False)
     words(p.add_argument("name", nargs="?", metavar="报表", default="提醒", help="要查看的报表（默认提醒）"), reports.REPORT)
     _opts(p, "owner", "location", "project", "supplier", "since", "until")
     p.add_argument("--item", metavar="物品", default="", help="指定物品")
@@ -341,12 +369,10 @@ def build() -> Parser:
         p = _writes(_add(g, t, f"新增或修改{master.LABEL[t]}", do_place(t)), dated=False, attach=False)
         p.add_argument("name", metavar="名称", help=f"{master.LABEL[t]}名称（已有时修改）")
         _master(p, t, True)
-    p = _add(g, "backup", "备份数据库（不覆盖已有文件）", do_backup)
+    p = _asks(_add(g, "backup", "备份数据库（不覆盖已有文件）", do_backup))
     files(p.add_argument("file", nargs="?", metavar="文件", help="备份文件（默认存到数据目录的 backup）"))
-    p = _add(g, "restore", "从备份恢复（先自动备份现在的库）", do_restore)
+    p = _asks(_add(g, "restore", "从备份恢复（先自动备份现在的库）", do_restore))
     files(p.add_argument("file", metavar="文件", help="备份文件"))
-    p.add_argument("-n", "--dry-run", action="store_true", help="仅预览改动，不执行")
-    p.add_argument("-y", "--yes", action="store_true", help="跳过确认，直接执行")
 
     p = _add(sub, "history", COMMANDS["history"], do_history)
     words(p.add_argument("--kind", metavar="类型", default="", help="仅列出该类型的单据"), {k: f"{k}单" for k in D.PREFIX})
@@ -409,6 +435,42 @@ def dump(data) -> None:
     print(json.dumps(data, ensure_ascii=False, indent=2, default=str))
 
 
+def agree(a, question: str = "执行以上改动") -> bool:
+    """写入前唯一的确认。没同意时不动任何东西，退出码由 declined 给出。"""
+    if a.dry_run or a.yes:
+        return not a.dry_run
+    if a.json or not tty():
+        if not a.json:
+            print("没有执行；确认无误后加 -y", file=sys.stderr)
+        return False
+    if input(f"{question}？[y/N] ").strip().lower() in YES:
+        return True
+    print("已取消，没有执行")
+    return False
+
+
+def declined(a) -> int:
+    return DONE if a.dry_run else NOT_RUN
+
+
+def save_new(a, title: str, path: Path, write, facts: dict | None = None) -> int:
+    """另存一个新文件：预览 → 确认 → write(path)。不覆盖，也不记单据，不要了直接删。"""
+    path = path.expanduser()
+    if path.exists() or path.is_symlink():
+        raise StockError(f"{path} 已存在，不覆盖；换个文件名")
+    if not a.json:
+        print(f"{title}\n  新建 {path}")
+    go = agree(a)
+    if go:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write(path)
+    if a.json:
+        dump({"已执行": go, "文件": str(path)} | (facts or {}) | ({"sha256": D.sha256(path)} if go else {}))
+    elif go:
+        print(f"✓ 完成：{path}")
+    return DONE if go else declined(a)
+
+
 def commit(a, work) -> int:
     """写入的唯一入口：预览（真做一遍再回滚）→ 确认 → 核对库没变过 → 执行。"""
     def whole(db):
@@ -417,15 +479,13 @@ def commit(a, work) -> int:
             scan.attach(db, db.find_doc(db.docs[0]["单号"], alive=False)["id"], [Path(f) for f in a.attach])
 
     seen = D.execute(whole, False, a.expect)
-    go = a.yes and not a.dry_run
-    if not a.json and not go:
+    if not a.json and (a.dry_run or not a.yes):
         _show(seen, "预览")
-    if not go and not a.dry_run and not a.json and tty() and seen.docs:
-        go = input("确认执行？[y/N] ").strip().lower() == "y"
-        if not go:
-            print("没有执行")
-            return NOT_RUN
-    if go:
+    if not seen.docs and not a.yes:  # 没有变化，不用确认
+        if a.json:
+            dump(_result(seen, False))
+        return DONE
+    if agree(a):
         done = D.execute(whole, True, seen.data["库版本"])
         if a.json:
             dump(_result(done, True))
@@ -436,9 +496,7 @@ def commit(a, work) -> int:
         return DONE
     if a.json:
         dump(_result(seen, False))
-    elif not a.dry_run:
-        print("仅预览，没有执行；确认无误后加 -y")
-    return DONE if a.dry_run else NOT_RUN
+    return declined(a)
 
 
 def _result(db: D.Db, done: bool) -> dict:
@@ -457,7 +515,10 @@ def view(a, work, empty: str = "没有记录") -> int:
         got = work(db)
     finally:
         db.con.close()
-    if getattr(a, "export", None):
+    if getattr(a, "export", None) and a.dry_run:
+        path = excel.check_new(Path(a.export))
+        dump({"已执行": False, "文件": str(path), "行数": len(got)}) if a.json else print(f"导出 {len(got)} 行\n  新建 {path}")
+    elif getattr(a, "export", None):
         path = excel.write(Path(a.export), got, getattr(a, "name", None) or getattr(a, "what", "报表"))
         dump({"文件": str(path), "行数": len(got)}) if a.json else print(f"✓ 导出 {len(got)} 行到 {path}")
     elif a.json:
@@ -548,9 +609,15 @@ def do_label(a):
         found = label.find(db, a.names)
     finally:
         db.con.close()
-    path = label.write(found, Path(a.out))
-    dump({"文件": str(path), "标签": found}) if a.json else print(f"✓ {len(found)} 张标签：{path}")
-    return DONE
+    raw = label.render(found, Path(a.out))
+    return save_new(a, f"生成 {len(found)} 张标签", Path(a.out), put(raw), {"标签": found})
+
+
+def put(raw: bytes):
+    def write(path: Path) -> None:
+        with open(path, "xb") as f:  # 预览之后才出现的同名文件也不覆盖
+            f.write(raw)
+    return write
 
 
 def do_purchase(a):
@@ -646,11 +713,11 @@ def do_count(a):
     if a.export:
         db = D.read()
         try:
-            n = excel.count_sheet(db, Path(a.file), {"owner": a.owner, "location": a.location})
+            rows = excel.count_rows(db, {"owner": a.owner, "location": a.location})
         finally:
             db.con.close()
-        dump({"文件": a.file, "行数": n}) if a.json else print(f"✓ 盘点表 {n} 行：{a.file}；填好「实盘」后 stock inventory count {a.file}")
-        return DONE
+        excel.check_new(Path(a.file))
+        return save_new(a, f"导出盘点表 {len(rows)} 行；填好「实盘」后 stock inventory count {a.file}", Path(a.file), lambda p: excel.write(p, rows, "盘点表", list(excel.COUNT)), {"行数": len(rows)})
 
     def work(db):
         entries, why, source = excel.count_entries(db, Path(a.file))
@@ -720,20 +787,23 @@ def do_calc(a):
         if path.suffix.lower() != ".json":
             raise StockError("--doc 的文件要以 .json 结尾")
         pricing.check_doc(got)
+        if path.exists():
+            raise StockError(f"{path} 已存在，不覆盖")
+        got["底价单文件"] = str(path)
+    if a.doc and not a.dry_run:
         path.parent.mkdir(parents=True, exist_ok=True)
         try:
             with open(path, "x", encoding="utf-8") as f:
                 json.dump(got["底价单数据"], f, ensure_ascii=False, indent=1)
         except FileExistsError:
             raise StockError(f"{path} 已存在，不覆盖") from None
-        got["底价单文件"] = str(path)
     if a.json:
         dump(got)
     else:
         print(details({k: v for k, v in got.items() if k not in ("底价单数据", "底价单差异", "完整")}))
         if got["价格未知"]:
             print(f"! {'、'.join(got['价格未知'])} 没有价格，没有完整合计")
-    return DONE if got["完整"] else PENDING
+    return DONE if a.dry_run or got["完整"] else PENDING
 
 
 def do_batch(a):
@@ -747,8 +817,8 @@ def do_scan(a):
         if a.dry_run or a.json or not tty():
             print(f"将发送 {len(paths)} 个文件给 {a.model}：{names}；确认后加 --allow-send" + ("" if a.dry_run else "，现在没有发送"), file=sys.stderr if a.json else sys.stdout)
             return DONE if a.dry_run else NOT_RUN
-        if input(f"把 {names} 发送给 {a.model}？[y/N] ").strip().lower() != "y":
-            print("没有发送")
+        if input(f"把 {names} 发送给 {a.model}？只认 y [y/N] ").strip().lower() != "y":  # 外发原件，-y 不代替
+            print("已取消，没有发送")
             return NOT_RUN
         a.allow_send = True
     db = D.read()
@@ -795,9 +865,8 @@ def do_report(a):
 def do_adopt(a):
     path = Path(a.file)
     if a.template:
-        out = excel.template(a.kind, path)
-        dump({"文件": str(out)}) if a.json else print(f"✓ {a.kind}模板：{out}")
-        return DONE
+        excel.check_new(path)
+        return save_new(a, f"生成{a.kind}导入模板", path, lambda p: excel.template(a.kind, p))
     names = {}
     for t in a.map:
         k, eq, v = t.partition("=")
@@ -863,26 +932,22 @@ def do_backup(a):
     import re
 
     target = Path(a.file) if a.file else D.home() / "backup" / f"manual-{re.sub(r'[^0-9]', '', base.now())[:14]}.db"
-    path = D.backup(target)
-    dump({"文件": str(path), "sha256": D.sha256(path)}) if a.json else print(f"✓ 已备份：{path}")
-    return DONE
+    if not D.db_path().is_file():
+        raise StockError("还没有库，没有可备份的内容")
+    return save_new(a, "备份数据库", target, D.backup)
 
 
 def do_restore(a):
     seen = D.restore(Path(a.file), False)
-    go = a.yes and not a.dry_run
     if not a.json:
         print(f"备份里有 {seen['备份单据数']} 张单据，最后一张 {seen['备份最后单据'] or '无'}；" + ("现在的库已损坏，会原样另存后替换" if seen["主库损坏"] else "会先备份现在的库，再整库换成备份"))
-        if not go and not a.dry_run and tty():
-            go = input("确认恢复？[y/N] ").strip().lower() == "y"
+    go = agree(a, "用这份备份替换现在的库")
     out = D.restore(Path(a.file), True, seen["现在的库"], seen["备份指纹"]) if go else seen
     if a.json:
         dump({"已执行": go} | out)
     elif go:
         print("✓ 已恢复" + (f"；恢复前的库：{out.get('恢复前备份') or out.get('损坏的库')}" if out.get("恢复前备份") or out.get("损坏的库") else ""))
-    else:
-        print("没有恢复")
-    return DONE if go or a.dry_run else NOT_RUN
+    return DONE if go else declined(a)
 
 
 def do_history(a):
@@ -901,19 +966,21 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         top = build()
-        if argv and argv[0] in ("--describe", "--describe-commands", "--print-completion"):
+        if argv in (["--describe"], ["--describe-commands"], ["--print-completion"], ["--print-completion", "zsh"]):
             describe.emit(argv[0], top)
             return DONE
         if argv[:1] == ["_tui"]:
             from . import tui
             return tui.helper(argv[1:])
-        if not argv:
-            if tty():
-                from . import tui
+        if argv in ([], ["--json"]):
+            from . import tui
+            if not argv and tty():
                 return tui.start()
-            top.print_help()
+            got = tui.status()
+            dump(got) if argv else print("\n".join(f"{base.pad(k, 10)}{v}" for k, v in got.items()))
             return DONE
         a = top.parse_args(argv)
+        a.json = a.json or argv[0] == "--json"
         if not hasattr(a, "run"):
             raise StockError("要写命令；用 stock -h 看用法")
         return a.run(a)

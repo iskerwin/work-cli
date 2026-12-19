@@ -39,18 +39,19 @@ def cell(column: str, v):
     return v if isinstance(v, (int, float)) and not isinstance(v, bool) else safe(str(v))
 
 
-def new_file(path: Path) -> Path:
+def check_new(path: Path) -> Path:
+    """能不能存成这个新文件；不动磁盘，预览也用它。"""
     path = path.expanduser()
     if path.exists():
         raise StockError(f"{path} 已存在，不覆盖；换个文件名")
     if path.suffix.lower() not in (".xlsx", ".csv"):
         raise StockError("导出文件要以 .xlsx 或 .csv 结尾")
-    path.parent.mkdir(parents=True, exist_ok=True)
     return path
 
 
 def write(path: Path, rows: list[dict], name: str = "报表", columns: list[str] | None = None, hidden: tuple[str, ...] = ()) -> Path:
-    path = new_file(path)
+    path = check_new(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
     columns = columns or (list(rows[0]) if rows else ["没有记录"])
     data = [[cell(c, r.get(c)) for c in columns] for r in rows]
     if path.suffix.lower() == ".csv":
@@ -267,14 +268,14 @@ def link_devices(db: Db, rows: list[dict], source: str | None = None) -> int:
 COUNT = {"编号": "库存行编号", "物品": "物品", "位置": "位置", "所有者": "所有者", "保管人": "保管人", "状态": "状态", "序列号": "序列号", "批次": "批次", "单位": "单位", "账面": "导出时的数量", "实盘": "填实际数量，空的不盘", "原因": "差异原因"}
 
 
-def count_sheet(db: Db, path: Path, f: dict) -> int:
+def count_rows(db: Db, f: dict) -> list[dict]:
+    """盘点表的内容：在途和借出的不盘。"""
     from . import reports
 
     rows = [x | {"账面": x["数量"], "实盘": "", "原因": ""} for x in reports.stock_rows(db, f) if x["位置"] not in ("（在途）", "（借出）")]
     if not rows:
         raise StockError("没有要盘的库存")
-    write(path, rows, "盘点表", list(COUNT))
-    return len(rows)
+    return rows
 
 
 def count_entries(db: Db, path: Path) -> tuple[list[dict], str, str]:

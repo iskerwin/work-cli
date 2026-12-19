@@ -104,7 +104,7 @@ def test_bad_files(sh, tmp_path):
 
 def test_label_html_is_escaped(sh, js, tmp_path):
     sh("item", "add", "<script>x</script>", "--set", "单位=个", "-y")
-    sh("item", "label", "水晶头", "<script>x</script>", "--out", tmp_path / "l.html")
+    sh("item", "label", "水晶头", "<script>x</script>", "--out", tmp_path / "l.html", "-y")
     text = (tmp_path / "l.html").read_text()
     assert text.count("<svg") == 2 and "<script>" not in text
 
@@ -115,7 +115,7 @@ def test_photo_codes_and_text(sh, js, tmp_path, monkeypatch):
     if not scan.ocr_binary():
         pytest.skip("没有 macOS Vision 或 swiftc")
     code = js("show", "水晶头")["编号"]
-    sh("item", "label", "水晶头", "--out", tmp_path / "q.png")
+    sh("item", "label", "水晶头", "--out", tmp_path / "q.png", "-y")
     assert js("scan", "code", tmp_path / "q.png")["编号"] == code
     im = Image.new("RGB", (1400, 500), "white")
     font = ImageFont.truetype("/System/Library/Fonts/Hiragino Sans GB.ttc", 48)

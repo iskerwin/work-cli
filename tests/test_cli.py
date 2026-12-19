@@ -97,8 +97,8 @@ def test_change_during_confirm_is_a_conflict(lib, sh, monkeypatch):
 
 def test_restore_through_cli(lib, sh, js, tmp_path, monkeypatch):
     f = tmp_path / "b.db"
-    sh("config", "backup", f)
-    sh("config", "backup", f, code=2)
+    sh("config", "backup", f, "-y")
+    sh("config", "backup", f, "-y", code=2)
     sh("config", "company", "丙公司", "-y")
     assert js("config", "restore", f, code=cli.NOT_RUN)["已执行"] is False
     monkeypatch.setattr(cli, "tty", lambda: True)

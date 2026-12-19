@@ -4,7 +4,7 @@
 
 ```sh
 uv sync --offline --frozen
-uv run --offline --frozen stock            # 选择界面；新库会先引导添加公司、仓库、供应商和物品
+uv run --offline --frozen stock            # 选择界面，顶部是现状和下一步；新库会先引导添加公司、仓库、供应商和物品
 uv run --offline --frozen stock -h
 uv run --offline --frozen pytest           # 只用临时目录和合成数据
 ```
@@ -28,9 +28,19 @@ uv run --offline --frozen pytest           # 只用临时目录和合成数据
 | `adopt` | 导入 Excel：物品、供应商、项目、期初、历史采购、采购、报价、需求、设备编号 |
 | `config` `history` `undo` | 公司、位置、项目、设置、备份恢复；操作历史；冲销 |
 
-写入都先预览：终端里会问一句；`-n` 仅预览改动，不执行；`-y` 跳过确认，直接执行；`--json` 输出结构化结果。预览返回 `库版本`，执行时加 `--expect <版本>`，之后有人改过就停下。
+不在终端里运行 `stock`（脚本、管道）只显示物品数、待处理数和下一步，不写文件，也不列物品、供应商和金额；加 `--json` 输出 JSON。完整用法用 `stock -h`。
 
-退出码：0 完成；1 冲突、重复或结果不完整；2 出错；3 仅预览，没有执行；130 取消。
+写入都先预览，再问 `[y/N]`：只有 `y`、`yes`、`是` 算同意，回车就是不做。`-n` 仅预览，不留下改动，返回 0；`-y` 跳过确认，该检查的照样检查；非交互（含 `--json`）又没有 `-y` 时不执行，返回 3。`--json` 输出结构化结果。预览返回 `库版本`，执行时加 `--expect <版本>`，之后有人改过就停下。
+
+退出码：0 完成或仅预览；1 冲突、重复或结果不完整；2 出错；3 没有确认，没有执行；130 取消。
+
+几处要留意：
+
+- `config backup`、`item label`、`inventory count --export`、`adopt --template` 也要确认，脚本里加 `-y`（以前不用）。它们只另存新文件，没有单据，不能 `undo`，不要了直接删。
+- `list`、`report` 的 `--export` 和 `price calc --doc` 写明了新文件，为兼容已有脚本仍直接导出；`-n` 可以先看。都不覆盖已有文件。
+- 每天第一次写入前的自动备份不问。
+- `scan add --model claude|codex` 会把原件发给外部模型：要 `--allow-send`，或在终端里单独回答 `y`（`yes`、`是` 不算），`-y` 不代替。给了 `--allow-send` 又没有 `-y` 时，原件会发送、识别，只是不入库；`-n` 不发送。
+- 本机识别图片第一次要编译识别程序，`-n` 时也会留下这份缓存。
 
 ## 例子
 
@@ -43,7 +53,7 @@ stock inventory return 网线 '20;10' --from <领用单>       # 两段余料，
 stock settle pay 6000 --order <单一> --order <单二>=3000
 stock settle invoice <发票号> 10000 --order <单一> --order <单二> --order <单三>
 stock price calc --project 滨江 --install '单位=50/台'               # 行合计到分，单价不取整
-stock price calc --project 滨江 --rounding 元 --doc 底价.json       # 整元单价，再 doc fill 底价单 底价.xlsx --values 底价.json
+stock price calc --project 滨江 --rounding 元 --doc 底价.json       # 整元单价，再 doc fill 底价单 底价.xlsx --values 底价.json -y
 ```
 
 ## Tab 补全
@@ -52,7 +62,7 @@ stock price calc --project 滨江 --rounding 元 --doc 底价.json       # 整�
 fpath=(~/Developer/stock/completions $fpath); autoload -Uz compinit; compinit
 ```
 
-改了命令后重新生成：`uv run stock --print-completion > completions/_stock`（测试会核对）。
+改了命令后重新生成：`uv run stock --print-completion zsh > completions/_stock`（测试会核对）。
 
 ## 文件位置
 
