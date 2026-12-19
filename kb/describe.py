@@ -17,7 +17,9 @@ TASKS = [
     ("检查知识库的问题、重复和失效链接", "kb check", ["断链", "重复", "坏文件", "待整理"], "修正移动过的原件：kb check --fix"),
 ]
 MOVED = {"kb run": "kb refresh"}
-READS = ("find", "show", "open", "list", "lookup", "history", "check")
+# (最多会改什么, 能不能用 kb undo 撤销)：new 新建文件，rewrite 改写已有文件；没写的只读。check 只有 --fix 会改，refresh 能撤销的是写回的页面
+EFFECT = {"add": ("new", True), "new": ("new", True), "edit": ("new,rewrite", True), "link": ("new,rewrite", True), "version": ("new,rewrite", True), "ai": ("new,rewrite", True),
+          "export": ("new", False), "refresh": ("new,rewrite", True), "check": ("rewrite", True), "config": ("new,rewrite", True), "undo": ("rewrite", False)}
 
 
 def tasks() -> list[dict]:
@@ -44,10 +46,11 @@ def _node(path: str, parent: str, desc: str, p: argparse.ArgumentParser, usage: 
     options = [{"flag": x.option_strings[0] if x.option_strings else "", "value": "" if x.nargs == 0 else str(x.metavar or x.dest), "required": x.required, "type": "str", "default": None,
                 "choices": list(x.choices or []), "desc": x.help or ""}
                for x in p._actions if not isinstance(x, (argparse._HelpAction, argparse._SubParsersAction)) and x.help != argparse.SUPPRESS]
-    name = path.rpartition(" ")[2]
-    reads = not parent or name in READS
-    return {"path": path, "parent": parent, "usage": usage, "desc": desc, "help": p.format_help(), "options": options, "examples": [], "effect": "read" if reads else "write",
-            "undo": not reads and name not in ("undo", "export")}
+    from .cli import EXAMPLES
+
+    name = path.partition(" ")[2]
+    effect, undo = EFFECT.get(name, ("read", False))
+    return {"path": path, "parent": parent, "usage": usage, "desc": desc, "help": p.format_help(), "options": options, "examples": EXAMPLES[name], "effect": effect, "undo": undo}
 
 
 def completion(top: argparse.ArgumentParser) -> str:

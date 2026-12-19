@@ -12,7 +12,7 @@ import sqlite3
 import stat
 import unicodedata
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -122,6 +122,25 @@ def connect(lib: Library) -> sqlite3.Connection:
                 raise KbError(f"索引建不了：{path}") from None
             path.unlink()
     raise AssertionError
+
+
+def summary(lib: Library, scope: Scope) -> dict:
+    """上次索引里的个数和时间。只读已有的索引：不建、不更新，也不看资料目录。"""
+    out = {"库": lib.name, "条目": 0, "待整理": 0, "要看": 0, "上次扫描": "", "目录在": lib.path.is_dir()}
+    path = config.state_path() / "index" / f"{lib.key}.db"
+    if not path.is_file():
+        return out
+    try:
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
+            for level, data in db.execute("SELECT level, data FROM items WHERE kind <> 'skip'"):
+                if scope.sees(level):
+                    out["条目"] += 1
+                    out["待整理"] += json.loads(data).get("状态") == "待整理"
+            out["要看"] = sum(scope.sees(level) for level, in db.execute("SELECT level FROM problems"))
+            out["上次扫描"] = (db.execute("SELECT value FROM meta WHERE key = 'scanned'").fetchone() or [""])[0]
+    except (sqlite3.Error, ValueError):
+        pass  # 索引坏了或正在重建：kb refresh 会处理
+    return out
 
 
 def drop(lib: Library) -> None:

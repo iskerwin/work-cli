@@ -49,6 +49,14 @@ def run(a) -> int:
             signal.signal(signal.SIGINT, old)
 
 
+def home(a) -> list[str]:
+    """界面上方的现状和下一步；库多时只列前几个。"""
+    s = cli.status(a)
+    *libs, step = cli.home_lines(s)
+    more = [f"… 共 {len(libs)} 个库"] if len(libs) > 4 else []
+    return [*libs[:4], *more, step + ("（^G 更多里也有）" if s["下一步"]["命令"].endswith((" refresh", " check")) else "")]
+
+
 def go(command: str, *args: str) -> int:
     return cli.main([command, *scope_args(), *args])
 
@@ -100,6 +108,10 @@ def helper(argv: list[str]) -> int:
                 print(cli.details(v, i, 200) if i else "内容已改动，按 ^R 重新载入")
         else:
             print("^A 记一条，^N 按模板新建，^G 收录文件")
+    elif what == "home":
+        a = cli.arguments(["list", *scope_args()])
+        a.cfg, a.scope = cfg, cfg.scope(a.company, a.level)
+        print("\n".join(home(a)))
     elif what == "view":
         _state("view", VIEWS[(VIEWS.index(_state("view") or VIEWS[0]) + int(rest[0])) % len(VIEWS)])
     elif what == "actions":
@@ -217,7 +229,10 @@ def _act(what: str, id_: str, cfg) -> int:
 
 def menu(cfg) -> int:
     name, text = VIEWS[0], ""
+    a = cli.arguments(["list", *scope_args()])
     while True:
+        a.cfg, a.scope = cfg, cfg.scope(a.company, a.level)
+        print("\n" + "\n".join(cli.home_lines(cli.status(a))))
         with _view(cfg) as v:
             found = rows(v, name, text, 30)
         print(f"\n{name}{f'  搜索：{guard.shown(text)}' if text else ''}")

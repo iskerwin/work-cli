@@ -139,6 +139,7 @@ def test_number_menu_without_fzf(libs, new, tmp_path):
     new("产品", "菜单里的烟感", "--library", "甲库")
     s = Screen(env={"PATH": bare(tmp_path, "open")})
     try:
+        s.until("下一步")
         s.until("菜单里的烟感")
         s.type("/烟感\n")
         s.until("搜索：烟感")
@@ -160,6 +161,7 @@ def test_fzf_screen(libs, run, new, ui):
     s = Screen(env={"ZSH_UI_DIR": ui})
     try:
         assert "知识库 · 甲公司" in s.until("海湾主机") or s.until("知识库")
+        s.until("下一步")
         s.type("供电异常")  # 搜的是正文
         s.until("供电异常")
         s.type("\r")

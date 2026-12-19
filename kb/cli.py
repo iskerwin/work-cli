@@ -18,12 +18,35 @@ from .config import Config, Scope
 from .journal import Plan
 from .store import Item, View
 
-NOT_RUN = 3  # 只预览、没有执行（缺确认）
+NOT_RUN = 3  # 没有执行（缺确认，或回答了不执行）
 COMMANDS = {
     "find": "搜索资料和笔记（可直接写问题）", "show": "查看条目的内容、关联和版本", "open": "打开原件或笔记，或在访达中定位", "add": "记一条笔记，或收录文件",
     "new": "按模板新建产品档案、案例和指南", "list": "按分类浏览，或统计各类数量", "edit": "修改字段、标签和正文", "link": "关联产品、案例、资料和笔记",
     "version": "保存、比较和指定版本", "ai": "辅助分类、写摘要和整理笔记", "export": "导出脱敏后的文字", "lookup": "查询 stock、device、project、doc（只读）",
     "refresh": "扫描来源并更新索引和项目库页面", "check": "检查问题、重复和失效链接", "config": "管理库、扫描来源和设置", "history": "查看操作历史", "undo": "撤销指定操作（先检查后续改动）",
+}
+GROUPS = [("查找", ["find", "list", "show", "open", "lookup"]), ("收录和整理", ["add", "new", "edit", "link", "version", "ai"]), ("外发", ["export"]),
+          ("维护", ["refresh", "check", "history", "undo"]), ("设置", ["config"])]
+# -h 和 --describe-commands 共用
+EXAMPLES = {
+    "": ["kb", "kb --company 甲公司 --level 机密", "kb find 去年滨江的烟感为什么离线"],
+    "find": ["kb find 去年滨江的烟感为什么离线", "kb find 网关 --type 产品 --brand 海湾 --since 2026-01-01"],
+    "list": ["kb list --view 待整理", "kb list --by 品牌", "kb list --type 故障案例 --project 滨江"],
+    "show": ["kb show JTY-2", "kb show JTY-2 --full"],
+    "open": ["kb open JTY-2", "kb open JTY-2 --reveal"],
+    "lookup": ["kb lookup JTY-2", "kb lookup JTY-2 --tool stock --level 机密"],
+    "add": ["kb add 滨江项目网关换过电源模块", "kb add ~/Downloads/JTY-2说明书.pdf --type 手册 --set 品牌=海湾 -n"],
+    "new": ["kb new 产品 烟感 JTY-2 --set 品牌=海湾 --set 型号=JTY-2", "kb new 故障案例 滨江烟感离线 -n"],
+    "edit": ["kb edit JTY-2", "kb edit JTY-2 --set 状态=停产 --add-tag 烟感 -n"],
+    "link": ["kb link JTY-2 停产替代 JTY-3 -n", "kb link JTY-2 案例 滨江烟感离线"],
+    "version": ["kb version JTY-2", "kb version JTY-2 save --note 补充接线图", "kb version JTY-2 use 1 -n"],
+    "ai": ["kb ai 滨江烟感离线", "kb ai 滨江烟感离线 --do 整理 -n", "kb ai 滨江烟感离线 --model claude"],
+    "export": ["kb export JTY-2 -n", "kb export --project 滨江 -o ~/Desktop/外发"],
+    "refresh": ["kb refresh -n", "kb refresh", "kb refresh --library 甲库 --no-ocr"],
+    "check": ["kb check", "kb check --fix -n"],
+    "history": ["kb history", "kb history --steps --limit 5"],
+    "undo": ["kb undo -n", "kb undo 20261219-101500"],
+    "config": ["kb config", "kb config library 甲库 --dir ~/Documents/甲库 --owner 甲公司", "kb config source 甲库 --dir ~/Documents/技术资料 --skip 缓存", "kb config set 默认公司=甲公司"],
 }
 
 
@@ -59,6 +82,24 @@ def choose(question: str, options: list[str], default: str = "") -> str:
             return options[int(got) - 1]
 
 
+def agree(a, question: str) -> bool:
+    """-y 直接执行，-n 和 --json 不问，其余在终端里问一次。"""
+    if a.dry_run:
+        return False
+    return a.yes or not a.json and tty() and ask(f"{question}[y/N]").lower() in ("y", "yes", "是")
+
+
+def not_done(a) -> int:
+    """没有执行时的说明和退出码：-n 为 0，没有确认为 3。"""
+    if a.json:
+        pass
+    elif a.dry_run:
+        print("（仅预览，没有执行）")
+    else:
+        print("没有执行" if tty() else "没有执行：不在终端里，确认无误后加 -y", file=sys.stderr)
+    return 0 if a.dry_run else NOT_RUN
+
+
 def finish(a, plans: Plan | list[Plan], extra: dict | None = None) -> int:
     """预览 → 确认 → 执行 → 更新索引。"""
     plans = plans if isinstance(plans, list) else [plans]
@@ -76,9 +117,7 @@ def finish(a, plans: Plan | list[Plan], extra: dict | None = None) -> int:
         return 0
     if a.expect and a.expect != code:
         raise KbError("和预览时不一样了，没有执行；重新预览一次")
-    go = a.yes and not a.dry_run
-    if not go and not a.dry_run and not a.json and tty():
-        go = ask("执行以上改动？[y/N]").lower() == "y"
+    go = agree(a, "执行以上改动？")
     if go:
         for p in work_:
             try:
@@ -93,9 +132,7 @@ def finish(a, plans: Plan | list[Plan], extra: dict | None = None) -> int:
         dump(out)
     elif go:
         print(f"✓ 完成；撤销：kb undo {out['历史'][-1]}")
-    elif not a.dry_run:
-        print("没有执行；确认无误后加 --yes", file=sys.stderr)
-    return 0 if go or a.dry_run else NOT_RUN
+    return 0 if go else not_done(a)
 
 
 def view(a) -> View:
@@ -293,6 +330,9 @@ def cmd_edit(a) -> int:
         if not change:
             if not i.file:
                 raise KbError("原件不在这里改；加 --set 会建一张资料卡，打开原件用 kb open")
+            if a.dry_run:
+                dump({"打开": str(i.file), "已执行": False}) if a.json else print(f"用编辑器打开 {i.file}")
+                return not_done(a)
             if not tty():
                 raise KbError("缺少要改的内容：--set、--add-tag、--remove-tag 或 --body")
             editor = str(a.cfg["编辑器"] or os.environ.get("VISUAL") or os.environ.get("EDITOR") or "open")
@@ -362,20 +402,23 @@ def cmd_ai(a) -> int:
             safe = ai.prompt(a.cfg, v, i, n, do)
             if a.json:
                 dump({"发送": False, "要发送的内容": safe.text, "隐去": safe.counts(), "说明": "只有在终端里确认后才会发送"})
-                return NOT_RUN
+                return not_done(a)
             print(f"下面的文字会发给 {a.model}（{notes_of(safe)}；原件不发）：\n\n{safe.text}\n")
             print("自动脱敏不能保证找全，请核对上面还有没有不能外发的内容。")
+            if a.dry_run:
+                print("（仅预览，没有发送）")
+                return 0
             if not tty():
                 print("没有发送；只有在终端里确认后才会发送", file=sys.stderr)
                 return NOT_RUN
-            if a.dry_run or ask(f"同意把以上文字发给 {a.model}？输入 发送 确认") != "发送":
+            if ask(f"同意把以上文字发给 {a.model}？输入 发送 确认") != "发送":
                 print("没有发送")
                 return NOT_RUN
             got, how = ai.result(safe, ai.call(a.model, safe.text), do), "模型"
         else:
             got, how = ai.local(v, i, n, do), "整理"
         if not got:
-            print("没有建议")
+            dump({"建议": {}, "已执行": False}) if a.json else print("没有建议")
             return 0
         if not a.json:
             for k, x in got.items():
@@ -412,9 +455,7 @@ def cmd_export(a) -> int:
         for s in skipped:
             print(f"! {s}")
         print(f"导出到 {to}/\n自动脱敏不能保证找全，外发前请逐份核对；原件和图片不导出。")
-    go = bool(made) and a.yes and not a.dry_run
-    if made and not go and not a.dry_run and not a.json and tty():
-        go = ask(f"导出 {len(made)} 份？[y/N]").lower() == "y"
+    go = bool(made) and agree(a, f"导出 {len(made)} 份？")
     if go:
         to.mkdir(parents=True, exist_ok=True)
         if taken := [n for n, _ in made if (to / n).exists()]:
@@ -425,7 +466,7 @@ def cmd_export(a) -> int:
         dump(out | {"已执行": go})
     elif go:
         print(f"✓ 已导出 {len(made)} 份")
-    return 0 if go or a.dry_run or not made else NOT_RUN
+    return 0 if go or not made else not_done(a)
 
 
 def cmd_lookup(a) -> int:
@@ -449,6 +490,58 @@ def cmd_lookup(a) -> int:
     return 0
 
 
+# ── 现状 ──────────────────────────────────────────
+
+START = "kb config library <名称> --dir <目录> [--owner <公司>]"
+
+
+def status(a) -> dict:
+    """不带参数时的现状：只读配置和已有的索引，不扫描目录，不建文件，范围外的库不看。"""
+    libs = [store.summary(x, a.scope) for x in a.scope.libraries]
+    for row, lib in zip(libs, a.scope.libraries):
+        row["没扫描过"] = bool(lib.sources) and not row["上次扫描"]
+    command, why = next_step(a, libs)
+    return {"库": libs, "下一步": {"命令": command, "说明": why}}
+
+
+def same_scope(a, level: str = "") -> str:
+    """给用户照着运行的命令开头：带上这次指定的公司和级别，和默认一样的不写。"""
+    company, level = a.company if a.company and list(a.company) != a.cfg["默认公司"] else [], level or a.level
+    return shlex.join(["kb", *(x for c in company for x in ("--company", c)), *(["--level", level] if level != "内部" else [])])
+
+
+def next_step(a, libs: list[dict]) -> tuple[str, str]:
+    kb = same_scope(a)
+    if not a.cfg.libraries:
+        return START, "先建一个库（目录可以是 Obsidian 库里的文件夹）"
+    if not libs:
+        return "kb config set 默认公司=<公司>", "当前范围里没有库；公司名见 kb config"
+    if gone := [x["库"] for x in libs if not x["目录在"]]:
+        return "kb config", f"库目录不在：{'、'.join(gone)}；核对位置"
+    if any(x["没扫描过"] for x in libs):
+        return f"{kb} refresh", "第一次扫描来源"
+    if any(x["要看"] for x in libs):
+        return f"{kb} check", "查看有问题的文件"
+    if any(x["待整理"] for x in libs):
+        return f"{kb} list --view 待整理", "整理刚收录的内容"
+    return f"{kb} find <内容>", "搜索资料和笔记"
+
+
+def home_lines(s: dict) -> list[str]:
+    out = []
+    for x in s["库"]:
+        seen = "目录不在" if not x["目录在"] else "来源还没扫描过" if x["没扫描过"] else f"{x['上次扫描'][5:16].replace('T', ' ')} 扫描" if x["上次扫描"] else ""
+        facts = [f"{x['条目']} 条", f"待整理 {x['待整理']}" if x["待整理"] else "", f"要看 {x['要看']}" if x["要看"] else "", seen]
+        out.append(f"{x['库']}  " + " · ".join(f for f in facts if f))
+    return [*(out or ["还没有库" if s["下一步"]["命令"] == START else "当前范围里没有库"]), f"下一步  {s['下一步']['命令']}  {s['下一步']['说明']}"]
+
+
+def cmd_home(a) -> int:
+    s = status(a)
+    dump(s) if a.json else print("\n".join(home_lines(s)))
+    return 0
+
+
 # ── 维护 ──────────────────────────────────────────
 
 def pages_at(a) -> legacy.Place | None:
@@ -456,30 +549,47 @@ def pages_at(a) -> legacy.Place | None:
 
 
 def cmd_refresh(a) -> int:
-    old_only = bool(a.old_pages)
+    """索引是可以重建的缓存，直接更新；写回项目库页面会改用户的文件，先列出来再问。"""
     at = pages_at(a)
     if not a.cfg.libraries and not at:
-        raise KbError("还没有库：kb config library <名称> --dir <目录> [--owner <公司>]")
-    reports, seen = [], {x.name for x in a.scope.libraries}
-    if not old_only:
-        only = [a.scope.library(a.library)] if a.library else None
+        raise KbError(f"还没有库：{START}")
+    only = [a.scope.library(a.library)] if a.library else None
+    job, changes, problems = legacy.plan(at) if at and not only else (None, [], [])
+    code = job.code if job and job.steps else ""
+    if a.expect and a.expect != code:
+        raise KbError("项目库页面和预览时不一样了，没有执行；重新预览一次")
+    names = [x.name for x in a.scope.libraries]
+    mine = not at or not at.library or at.library.name in names
+    reports = []
+    if not a.old_pages and not a.dry_run:
         bar = (lambda s: print(f"\r\033[K{s}", end="", file=sys.stderr)) if sys.stderr.isatty() and not a.json else (lambda _: None)
         reports = store.refresh_all(a.cfg.libraries, only, rebuild=a.rebuild, use_ocr=not a.no_ocr, say=bar)
         bar("")
-    changes, problems, done = legacy.refresh(at, True) if at and not a.library else ([], [], "")
-    if done and not old_only and at.library:
+    shown = [r for r in reports if r.library in names]
+    if not a.json:
+        if a.dry_run and not a.old_pages and names:
+            print(f"将{'删除索引后重建' if a.rebuild else '扫描并更新索引'}：{'、'.join(x.name for x in only or a.scope.libraries)}（不改笔记和原件；执行时不另外询问）")
+        for r in shown:
+            d = r.json(a.scope)
+            print(f"{r.library}：" + "，".join(f"{k} {d[k]}" for k in ("新增", "更新", "移动", "移除") if d[k]) + ("，" if any(d[k] for k in ("新增", "更新", "移动", "移除")) else "") + f"共 {r.total} 条" + (f"，{len(d['问题'])} 处要看：kb check" if d["问题"] else ""))
+        if len(shown) < len(reports):
+            print("当前范围以外的库也已更新")
+        if code:
+            print("写回项目库页面" + ("" if mine else f"：{len(changes)} 处改动，在当前范围以外，加上它的 --company 看明细"))
+            for c in changes if mine else []:
+                print(f"  {c}")
+        _report([], problems, mine, bool(at) and not only and not code)
+    go = bool(code) and agree(a, f"写回这 {len(changes)} 处？")
+    done = journal.apply(job) if go else ""
+    if go and not a.old_pages and at.library:
         store.refresh(at.library, a.cfg.libraries, wait=False, use_ocr=not a.no_ocr)
-    mine = not at or not at.library or at.library.name in seen
-    shown = [r for r in reports if r.library in seen]
     if a.json:
-        dump({"库": [r.json(a.scope) for r in shown], "改动": changes if mine else [], "问题": problems if mine else [], "历史": done if mine else ""})
-        return 1 if problems else 0
-    for r in shown:
-        d = r.json(a.scope)
-        print(f"{r.library}：" + "，".join(f"{k} {d[k]}" for k in ("新增", "更新", "移动", "移除") if d[k]) + ("，" if any(d[k] for k in ("新增", "更新", "移动", "移除")) else "") + f"共 {r.total} 条" + (f"，{len(d['问题'])} 处要看：kb check" if d["问题"] else ""))
-    if len(shown) < len(reports):
-        print("当前范围以外的库也已更新")
-    _report(changes, problems, mine, bool(at))
+        dump({"库": [r.json(a.scope) for r in shown], "改动": changes if mine and go else [], "待更新": changes if mine and not go else [], "问题": problems if mine else [],
+              "预览码": code, "已执行": go, "历史": done if mine else ""})
+    elif go:
+        print(f"✓ 写回了 {len(changes)} 处" + (f"；撤销：{same_scope(a, '机密')} undo {done}" if mine and at.library else ""))
+    if a.dry_run or code and not go:
+        return not_done(a)
     return 1 if problems else 0
 
 
@@ -507,7 +617,7 @@ def cmd_check(a) -> int:
         if a.fix:
             plans = work.repair(v)
             if not plans:
-                print("没有能自动修正的")
+                dump({"预览": [], "已执行": False}) if a.json else print("没有能自动修正的")
                 return 0
             return finish(a, plans)
         found = [f"{lib.name}：{t}" for lib, t in v.problems()]
@@ -532,7 +642,7 @@ def cmd_check(a) -> int:
     if todo:
         print(f"  待整理 {todo} 条：kb list --view 待整理")
     if not found and not at:
-        print("✓ 没有问题" if a.cfg.libraries else "还没有库：kb config library <名称> --dir <目录> [--owner <公司>]")
+        print("✓ 没有问题" if a.cfg.libraries else f"还没有库：{START}")
     return 1 if found or problems else 0
 
 
@@ -669,27 +779,23 @@ def cmd_history(a) -> int:
 def cmd_undo(a) -> int:
     op = journal.find(a.scope, a.id or "")
     why = journal.conflicts(a.scope, op)
-    go = a.yes and not a.dry_run and not why
     if not a.json:
         print(f"撤销 {op['id']}  {op['title']}")
         for s in reversed(steps_in(a.scope, op)):
             print(f"  退回 {journal.Step(**{k: s[k] for k in ('kind', 'path', 'source', 'note', 'before')}).line()}")
         if why:
             raise KbError("不能撤销：\n  " + "\n  ".join(why))
-        if not go and not a.dry_run and tty():
-            go = ask("撤销？[y/N]").lower() == "y"
+    go = not why and agree(a, "撤销？")
     if go:
         journal.undo(a.scope, op)
         if op["library"]:
             store.refresh(op["library"], a.cfg.libraries, quick=True, wait=False)
     if a.json:
         dump({"编号": op["id"], "操作": op["title"], "冲突": why, "已撤销": go})
-        return 1 if why else 0 if go or a.dry_run else NOT_RUN
+        return 1 if why else 0 if go else not_done(a)
     if go:
         print("✓ 已撤销")
-    elif not a.dry_run:
-        print("没有撤销；确认无误后加 --yes", file=sys.stderr)
-    return 0 if go or a.dry_run else NOT_RUN
+    return 0 if go else not_done(a)
 
 
 # ── 解析器 ──────────────────────────────────────────
@@ -726,7 +832,10 @@ class Parser(argparse.ArgumentParser):
         raise KbError(f"{message}\n用法见 {self.prog} -h")
 
     def format_help(self) -> str:
-        text = super().format_help().replace("usage: ", "用法：", 1)
+        text, name = super().format_help().replace("usage: ", "用法：", 1), self.prog.partition(" ")[2]
+        if not name:  # 命令按用途分组
+            groups = "\n".join(f"{title}\n" + "".join(f"  {pad(n, 10)}{COMMANDS[n]}\n" for n in names) for title, names in GROUPS)
+            text = re.sub(r"^命令:\n(?:[ ]+.*\n)+", lambda _: groups, text, flags=re.M)
         text = re.sub(r"^(参数|选项|命令):$", r"\1", text, flags=re.M)
         for x in self._actions:
             if x.help == argparse.SUPPRESS:
@@ -734,7 +843,7 @@ class Parser(argparse.ArgumentParser):
             flag = x.option_strings[0] if x.option_strings else f"<{x.metavar or x.dest}>"
             for what, words in ({"": x.words} if hasattr(x, "words") else getattr(x, "notes", {})).items():
                 text += f"\n{flag}{f' 的{what}' if what else ''} 可选\n" + "\n".join(f"  {pad(k, 16)}{v}" for k, v in words.items()) + "\n"
-        return text
+        return f"{text.rstrip()}\n\n示例\n" + "".join(f"  {x}\n" for x in EXAMPLES[name])
 
 
 def parser() -> Parser:
@@ -749,8 +858,10 @@ def parser() -> Parser:
     write.add_argument("-n", "--dry-run", action="store_true", help="仅预览改动，不执行")
     write.add_argument("--expect", metavar="预览码", help="指定预览码（文件在预览后改过就不执行）")
     top = Parser(prog="kb", parents=[common], description="kb：分库管理、统一搜索技术资料、产品档案和笔记",
-                 epilog="不带参数进入选择界面，非交互时等于 kb check。改笔记和配置的命令先列出预览，非交互时需加 --yes 才执行；退出码 3 表示仅预览、没有执行。\n"
-                        "--describe、--describe-commands 供 can 读取，--print-completion 输出 zsh 补全。")
+                 epilog="不带参数进入选择界面，不在终端时显示现状和下一步（不扫描）。\n"
+                        "改笔记、页面和配置的命令先列出预览再问：-n 仅预览，-y 跳过确认（仍会核对）；不在终端又没加 -y 时不执行。\n"
+                        "退出码：0 完成或仅预览，1 有问题待处理，2 出错，3 没有执行（缺确认），130 取消。\n"
+                        "--describe、--describe-commands 供 can 读取，--print-completion [zsh] 输出补全。")
     top.add_argument("--kb", dest="old_pages", type=Path, default=None, help=argparse.SUPPRESS)
     sub = top.add_subparsers(dest="command", metavar="<命令>", title="命令", parser_class=Parser)
 
@@ -838,7 +949,8 @@ def parser() -> Parser:
     c = cmd("lookup")
     c.add_argument("text", metavar="内容", nargs="+", help="产品条目、型号、项目或关键词（需指定一家公司）")
     c.words("--tool", words=TOOL, metavar="工具", action="append", help="仅查询该工具（可重复，默认全部）")
-    c = cmd("refresh")
+    c = cmd("refresh", write)
+    c.epilog = "索引直接更新，不询问；写回项目库页面（重新生成、改链接）先列出改动再问。-n 两样都不做。\n每日任务 kb daily 没人看着，直接更新并写回。"
     c.add_argument("--library", metavar="库", help="仅更新该库（默认全部库）")
     c.add_argument("--rebuild", action="store_true", help="删除索引后重建（不影响笔记和原件）")
     c.add_argument("--no-ocr", action="store_true", help="跳过图片文字识别")
@@ -865,8 +977,10 @@ DEFAULTS = {"json": False, "yes": False, "dry_run": False, "expect": None, "comp
 
 
 def arguments(argv: list[str]) -> argparse.Namespace:
-    if argv[-1:] == ["run"] and (len(argv) == 1 or "--kb" in argv):
-        argv = [*argv[:-1], "refresh"]  # 更早的写法
+    tail = next((n for n, x in enumerate(reversed(argv)) if x not in ("-y", "--yes", "-n", "--dry-run", "--json")), 0)
+    body, flags = argv[:len(argv) - tail], argv[len(argv) - tail:]
+    if body[-1:] == ["run"] and (len(body) == 1 or "--kb" in body):
+        argv = [*body[:-1], "refresh", *flags]  # 更早的写法
     daily = argv[-1:] == ["daily"] and (len(argv) == 1 or argv[-2] not in COMMANDS)
     a = parser().parse_args(argv[:-1] if daily else argv)
     for k, v in DEFAULTS.items():
@@ -883,7 +997,7 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     os.umask(0o077)
     try:
-        if argv in (["--describe"], ["--describe-commands"], ["--print-completion"]):
+        if argv in (["--describe"], ["--describe-commands"], ["--print-completion"], ["--print-completion", "zsh"]):
             describe.emit(argv[0], parser())
             return 0
         if argv[:1] == ["_tui"]:
@@ -898,7 +1012,7 @@ def main(argv: list[str] | None = None) -> int:
                 from . import tui
 
                 return tui.run(a)
-            a.run = cmd_check
+            a.run = cmd_check if a.old_pages else cmd_home  # 旧写法 --kb 不带命令时仍是检查
         return a.run(a)
     except (KbError, OSError, sqlite3.DatabaseError) as e:
         text = str(e) if isinstance(e, KbError) else f"{e.strerror}：{guard.shown(e.filename or '')}" if isinstance(e, OSError) else "索引读不出：kb refresh --rebuild"

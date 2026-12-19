@@ -420,7 +420,7 @@ def plan(at: Place) -> tuple[journal.Plan, list[str], list[str]]:
 
 
 def refresh(at: Place, write: bool) -> tuple[list[str], list[str], str]:
-    """→ (改动, 问题, 历史编号)。write 为假时只报告。"""
+    """→ (改动, 问题, 历史编号)。write 为假时只报告；为真时直接写，只有每日任务这样用。"""
     job, changes, problems = plan(at)
     done = journal.apply(job) if write and job.steps else ""
     return changes if write else [f"待更新：{c}" for c in changes], problems, done

@@ -22,9 +22,14 @@ def user_file() -> Path:
     return Path(os.environ.get("KB_CONFIG") or Path.home() / ".config/kb/config.yaml").expanduser()
 
 
+def state_path() -> Path:
+    """状态目录在哪，不建出来。"""
+    return Path(os.environ.get("KB_STATE") or Path.home() / ".local/state/kb").expanduser()
+
+
 def state_dir() -> Path:
     """索引和操作历史。只有本人能读。"""
-    at = Path(os.environ.get("KB_STATE") or Path.home() / ".local/state/kb").expanduser()
+    at = state_path()
     at.mkdir(parents=True, exist_ok=True, mode=0o700)
     if at.stat().st_mode & 0o077:
         at.chmod(0o700)

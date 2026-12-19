@@ -26,15 +26,16 @@ esac
 
 if ! _ui_fzf_since 0.58; then _ui_err '需要 fzf 0.58 或更高'; exit 1; fi
 TRAPINT() { return 0 }  # 在动作里按 ^C 只取消那个动作，回到列表
-query=
+query= home=
 while true; do
+    [[ -n $home ]] || home=$(helper home)  # 现状和下一步；做过动作后重新取
     label
     title=$REPLY
     _ui_fzf_keys blu ↵ 操作 ^O 打开 ⇥ 视图 ^A 速记 ^N 新建 ^G 更多
     keys=$REPLY
     _ui_fzf_keys cyn '^/' 预览
     # 搜索由 kb 做（--disabled）：能搜正文和问句，不只是标题
-    out=$(helper rows "$query" | fzf "${_ui_fzf_opts[@]}" --disabled --height=100% --delimiter=$'\t' --with-nth=2 \
+    out=$(helper rows "$query" | fzf "${_ui_fzf_opts[@]}" --header="$home" --disabled --height=100% --delimiter=$'\t' --with-nth=2 \
         --query="$query" --print-query --input-label="$title" --list-label="$keys" --preview-label="$REPLY" \
         --preview="$self preview {1}" --preview-window='right,55%,wrap,<100(down,55%,wrap)' \
         --bind="change:reload:sleep 0.15; $self rows {q}" \
@@ -71,6 +72,7 @@ while true; do
     fi
     helper act "$act" "$item"
     [[ $act == (open|reveal) ]] && continue
+    home=
     read -k1 -s "?${(%):-%F{8\}按任意键返回%f}" || exit 0
     print
 done

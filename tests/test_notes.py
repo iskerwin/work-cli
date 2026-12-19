@@ -216,7 +216,7 @@ def test_open_prints_or_runs(libs, run, js, new, monkeypatch, tmp_path):
 
 def test_first_use_explains_itself(run, home):
     assert "还没有库" in run("find", "x") and "还没有库" in run("add", "一句", "--yes", code=2)
-    assert "还没有库" in run()  # 非交互时等于 check
+    assert "还没有库" in run() and "kb config library" in run()
     (home / "config.yaml").write_text("库: [")
     assert "YAML" in run("list", code=2)
     assert json.loads(run("list", "--json", code=2))["错误"]

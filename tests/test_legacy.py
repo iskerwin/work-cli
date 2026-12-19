@@ -37,7 +37,7 @@ def place(tmp_path):
 @pytest.fixture
 def old(place, run):
     """旧写法：隐藏的 --company、--kb。"""
-    return lambda *a, code=0: run("--company", place[0], "--kb", place[1], *a, code=code)
+    return lambda *a, code=0: run("--company", place[0], "--kb", place[1], *a, *(["-y"] if a and a[0] in ("refresh", "run") else []), code=code)
 
 
 def test_index(place):
@@ -241,7 +241,7 @@ def test_configured_pages_follow_the_scope(place, run, js, home):
     run("config", "source", "合成库", "--dir", company, "--yes")
     run("config", "set", f"项目库.公司目录={company}", f"项目库.目录={pages}", "--yes")
     (pages / "首页.md").write_text("[断](<没有的资料.md>)\n")
-    out = run("refresh", code=1)
+    out = run("refresh", "-y", code=1)
     assert "没有的资料" not in out and "加上它的 --company" in out
     assert "没有的资料" in run("check", "--company", "合成公司", code=1)
     out = run("daily", code=1)
