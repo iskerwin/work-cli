@@ -5,7 +5,6 @@ import os
 import pty
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -14,7 +13,7 @@ import openpyxl
 import pytest
 from docx import Document
 
-from doc import cli, config, convert, db, describe, keychain, tui
+from doc import cli, convert, db, describe, keychain, tui
 
 
 def tree(root: Path) -> dict:
