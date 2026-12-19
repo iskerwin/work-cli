@@ -86,6 +86,7 @@ def test_legacy_translation():
 
 
 def test_describe_lists_tasks_and_commands():
+    assert '--describe ' in cli.parser().format_help().replace('、', ' ')
     done = subprocess.run([sys.executable, '-m', 'device', '--describe'], capture_output=True, text=True)
     tasks = [json.loads(l) for l in done.stdout.splitlines()]
     assert tasks and all(t['run'].startswith('device') and not t['task'].endswith('。') for t in tasks)

@@ -14,7 +14,7 @@ uv run --offline --frozen device -h
 uv run --offline --frozen pytest
 ```
 
-本仓库还没有装到 PATH（切换步骤见 `docs/迁移方案.md`）。不带参数在终端运行 `device` 进入选择界面（有 zsh 和 fzf 0.58+ 用 fzf，外观来自 zsh-ui，没装时用自带的 `ui-fallback.zsh`；否则是编号菜单）。
+安装后直接运行 `device`（切换步骤见 `docs/迁移方案.md`）。不带参数在终端运行 `device` 进入选择界面（有 zsh 和 fzf 0.58+ 用 fzf，外观来自 zsh-ui，没装时用自带的 `ui-fallback.zsh`；否则是编号菜单）。
 
 ## 命令
 

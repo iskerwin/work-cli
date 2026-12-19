@@ -139,7 +139,8 @@ def parser() -> Parser:
     top = Parser(prog='device', parents=[common], description='device：智慧消防及弱电智能化设备，从安装照片到验收和维护',
                  epilog='不带参数在终端里进入选择界面。会改文件的命令先列出预览：终端里问一句，-y 直接执行，-n 只看；\n'
                         '不在终端又没有 -y 时不执行。退出码：0 完成或只看，1 有冲突或待处理，2 出错，130 取消。\n'
-                        'desk 时期的 batch、import、collect、split、change、points、status 和中文别名照常可用。')
+                        'desk 时期的 batch、import、collect、split、change、points、status 和中文别名照常可用。\n'
+                        '--describe、--describe-commands 供 can 读取，--print-completion 输出 zsh 补全。')
     sub = top.add_subparsers(dest='command', metavar='<命令>', title='命令', parser_class=Parser)
 
     def cmd(name, *parents, run=None):
