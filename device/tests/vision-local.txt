@@ -1,0 +1,6 @@
+tests/test_ocr.py::test_vision_reads_text_and_barcode_offline
+tests/test_ocr.py::test_precheck_shows_suspects_without_sending
+tests/test_ocr.py::test_local_channel_rows_wait_for_a_person_before_export
+tests/test_ocr.py::test_model_reading_that_disagrees_with_local_is_flagged
+tests/test_ocr.py::test_readings_are_cached_by_content
+tests/test_ocr.py::test_broken_image_reports_an_error_and_others_continue

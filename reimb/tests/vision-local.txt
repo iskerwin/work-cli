@@ -1,0 +1,2 @@
+tests/test_flow.py::test_image_is_read_by_its_qr_code
+tests/test_flow.py::test_real_recognition_tells_a_plain_picture_from_no_service

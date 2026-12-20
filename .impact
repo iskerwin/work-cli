@@ -1,0 +1,19 @@
+# 改了左边，右边也要看（impact-check）
+tidy/tidy/cli.py -> tidy/completions/_tidy | 由 tidy --print-completion 生成
+tidy/tidy/describe.py -> tidy/completions/_tidy | 由 tidy --print-completion 生成
+tidy/tidy/find.py -> tidy/completions/_tidy | 类型词表在这里
+tidy/tidy/cli.py -> tidy/README.md#命令
+tidy/tidy/filing.py -> tidy/README.md#什么会自动移动，什么会先问
+tidy/tidy/protect.py -> tidy/README.md#不动的东西
+tidy/tidy/protect.py -> tidy/docs/设计.md#上层保护
+tidy/tidy/journal.py -> tidy/docs/设计.md#记录
+tidy/tidy/ai.py -> tidy/README.md#用模型
+tidy/tidy/default.toml -> tidy/README.md#设置
+tidy/tidy/journal.py -> tidy/README.md#命令
+tidy/tidy/filing.py -> tidy/docs/设计.md#清理的依据
+tidy/tests/*.py -> tidy/docs/验收.md
+# 改了左边，右边也要看（impact-check）
+vault/vault/cli.py -> vault/completions/_vault | 由 vault --print-completion 生成
+vault/vault/describe.py -> vault/completions/_vault | 由 vault --print-completion 生成
+vault/vault/cli.py -> vault/README.md#命令
+vault/vault/actions.py -> vault/README.md#什么时候会移走原件

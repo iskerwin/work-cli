@@ -68,7 +68,7 @@ project add <项目> --doc 购销合同 --no-fields         # 都不带入
 `completions/_project` 给每个命令、选项和固定取值都带上说明，和 `-h` 同源。试用：
 
 ```zsh
-fpath=(~/Developer/project/completions $fpath); autoload -Uz compinit; compinit
+fpath=(~/Developer/work-cli/project/completions $fpath); autoload -Uz compinit; compinit
 ```
 
 本机的 zsh 自动加载仓库里的补全。改了命令或帮助后重新生成：`uv run project --print-completion zsh > completions/_project`（`zsh` 可省略，输出一样）。

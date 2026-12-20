@@ -1,0 +1,65 @@
+name: test
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      tools: ${{ steps.select.outputs.tools }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: select
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          mapfile -t tools < tools.list
+          test "${#tools[@]}" -gt 0
+          diff -u <(printf '%s\n' "${tools[@]}" | sort) <(printf '%s\n' */pyproject.toml | cut -d/ -f1 | sort)
+          if [[ -n "$BASE" ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            git diff --name-only "$BASE" HEAD > "$RUNNER_TEMP/changes"
+            if ! grep -qE '^[^/]+$|^\.github/' "$RUNNER_TEMP/changes"; then
+              mapfile -t tools < <(cut -d/ -f1 "$RUNNER_TEMP/changes" | grep -Fx -f tools.list | sort -u)
+            fi
+          fi
+          echo "tools=$(printf '%s\n' "${tools[@]}" | jq -Rsc 'split("\n") | map(select(length > 0))')" >> "$GITHUB_OUTPUT"
+      - name: Check bundled zsh-ui files
+        run: |
+          set -eo pipefail
+          tag=$(git ls-remote --tags --refs --sort=-v:refname https://github.com/iskerwin/zsh-ui 'v*' | sed -n '1s|.*refs/tags/||p')
+          curl -fsSL "https://raw.githubusercontent.com/iskerwin/zsh-ui/$tag/ui-fallback.zsh" -o "$RUNNER_TEMP/ui"
+          while read -r tool; do
+            [[ "$tool" == reimb ]] || diff -u "$RUNNER_TEMP/ui" "$tool/$tool/ui-fallback.zsh"
+          done < tools.list
+  test:
+    needs: plan
+    if: needs.plan.outputs.tools != '[]'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: ${{ fromJSON(needs.plan.outputs.tools) }}
+    defaults:
+      run:
+        working-directory: ${{ matrix.tool }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          cache-dependency-glob: ${{ matrix.tool }}/uv.lock
+      - run: brew install fzf
+      - run: uv sync --frozen
+      - run: |
+          # GitHub macOS runners cannot recognize the Vision test images.
+          set --
+          if [[ -f tests/vision-local.txt ]]; then
+            while read -r test; do set -- "$@" --deselect "$test"; done < tests/vision-local.txt
+          fi
+          uv run --frozen pytest -q "$@"
+      - run: |
+          uv tool install -e .
+          "${{ matrix.tool }}" -h

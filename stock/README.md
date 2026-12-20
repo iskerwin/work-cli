@@ -59,7 +59,7 @@ stock price calc --project 滨江 --rounding 元 --doc 底价.json       # 整�
 ## Tab 补全
 
 ```zsh
-fpath=(~/Developer/stock/completions $fpath); autoload -Uz compinit; compinit
+fpath=(~/Developer/work-cli/stock/completions $fpath); autoload -Uz compinit; compinit
 ```
 
 改了命令后重新生成：`uv run stock --print-completion zsh > completions/_stock`（测试会核对）。
