@@ -15,11 +15,18 @@
 
 ## 安装
 
-已部署 dotfiles 的机器可用 `cz-repos sync work-cli/doc` 单装 doc，或用 `cz-repos sync work-cli` 安装全部。直接从本地安装时在仓库根目录执行以下命令。
+已部署 dotfiles 的机器可按需安装。每个命令使用所在目录的 `.python-version` 和 `uv.lock`，只安装运行依赖。
 
 ```zsh
-net-with-proxy uv tool install -e ./doc
+net-with-proxy cz-repos sync work-cli/doc
 doc -h
+```
+
+用 `net-with-proxy cz-repos sync work-cli` 安装全部。没有 dotfiles 时，在所需工具目录执行以下命令。
+
+```sh
+constraints=$(uv export --locked --no-default-groups --no-emit-project --no-hashes --no-header --no-annotate) &&
+  printf '%s\n' "$constraints" | uv tool install --python "$(cat .python-version)" -c - -e .
 ```
 
 用 `uv tool uninstall doc` 单独卸载。全量同步会重新装回清单内缺少的工具。可编辑安装随源码更新，依赖变化后重新同步。各工具通过命令行和文件交接，联动功能需要相应的命令已安装。

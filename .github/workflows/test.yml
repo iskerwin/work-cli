@@ -61,5 +61,7 @@ jobs:
           fi
           uv run --frozen pytest -q "$@"
       - run: |
-          uv tool install -e .
-          "${{ matrix.tool }}" -h
+          constraints=$(uv export --locked --no-default-groups --no-emit-project --no-hashes --no-header --no-annotate)
+          uv tool install --python "$(cat .python-version)" -c - -e . <<< "$constraints"
+          UV_PROJECT_ENVIRONMENT="$(uv tool dir)/${{ matrix.tool }}" uv sync --offline --locked --check --no-default-groups
+          "$(uv tool dir --bin)/${{ matrix.tool }}" -h
