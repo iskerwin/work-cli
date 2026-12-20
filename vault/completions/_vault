@@ -1,0 +1,115 @@
+#compdef vault
+# 由 vault --print-completion 生成，不要手改；改了命令后重新生成（tests 会核对）
+
+_vault() {
+  local curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+  _arguments -C '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--image)--image[指定加密映像（默认取配置，再默认 ~/Documents/密钥｜Vault.dmg）]:映像:_files -g "*.dmg(-.)"' \
+    '(--json)--json[输出 JSON]' \
+    '1: :->command' \
+    '*:: :->rest' && ret=0
+  if [[ $state == command ]]; then
+    local curcontext="${curcontext%:*}:local-ordered"
+    local -a found labels
+    found=( add get list )
+    labels=( 'add      -- 加密保存文件，逐项核对（默认保留原件）' 'get      -- 取回文件到指定位置（得到明文）' 'list     -- 列出加密映像中的文件名' )
+    compadd -V '密钥存取' -X '密钥存取' -l -d labels -a found && ret=0
+    found=( open close status )
+    labels=( 'open     -- 解锁加密映像并在访达中打开' 'close    -- 推出加密映像（不强制）' 'status   -- 查看映像是否可用、是否打开（不解锁）' )
+    compadd -V '映像访问' -X '映像访问' -l -d labels -a found && ret=0
+    found=( check )
+    labels=( 'check    -- 按名称查找散落的密钥文件（不读内容）' )
+    compadd -V '密钥排查' -X '密钥排查' -l -d labels -a found && ret=0
+    found=( create backup restore )
+    labels=( 'create   -- 新建加密映像（不覆盖已有文件）' 'backup   -- 备份整个加密映像（需先推出）' 'restore  -- 将备份恢复为另一份映像（不替换原映像）' )
+    compadd -V '映像管理' -X '映像管理' -l -d labels -a found && ret=0
+    return ret
+  fi
+  [[ $state == rest ]] || return ret
+  case $line[1] in
+    add) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--image)--image[指定加密映像（默认取配置，再默认 ~/Documents/密钥｜Vault.dmg）]:映像:_files -g "*.dmg(-.)"' \
+      '(--json)--json[输出 JSON]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      ':文件:_files' \
+      '::位置: ' \
+      '(--trash)--trash[核对并推出后将原件移到废纸篓（映像已打开时不可用）]' ;;
+    get) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--image)--image[指定加密映像（默认取配置，再默认 ~/Documents/密钥｜Vault.dmg）]:映像:_files -g "*.dmg(-.)"' \
+      '(--json)--json[输出 JSON]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      ':位置: ' \
+      ':目标:_files' ;;
+    list) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--image)--image[指定加密映像（默认取配置，再默认 ~/Documents/密钥｜Vault.dmg）]:映像:_files -g "*.dmg(-.)"' \
+      '(--json)--json[输出 JSON]' \
+      '::位置: ' \
+      '(--find)--find[仅列出文件名或路径含该词的（不查内容）]:词: ' ;;
+    open) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--image)--image[指定加密映像（默认取配置，再默认 ~/Documents/密钥｜Vault.dmg）]:映像:_files -g "*.dmg(-.)"' \
+      '(--json)--json[输出 JSON]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' ;;
+    close) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--image)--image[指定加密映像（默认取配置，再默认 ~/Documents/密钥｜Vault.dmg）]:映像:_files -g "*.dmg(-.)"' \
+      '(--json)--json[输出 JSON]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' ;;
+    status) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--image)--image[指定加密映像（默认取配置，再默认 ~/Documents/密钥｜Vault.dmg）]:映像:_files -g "*.dmg(-.)"' \
+      '(--json)--json[输出 JSON]' ;;
+    check) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--image)--image[指定加密映像（默认取配置，再默认 ~/Documents/密钥｜Vault.dmg）]:映像:_files -g "*.dmg(-.)"' \
+      '(--json)--json[输出 JSON]' \
+      '*:目录:_files -/' ;;
+    create) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--image)--image[指定加密映像（默认取配置，再默认 ~/Documents/密钥｜Vault.dmg）]:映像:_files -g "*.dmg(-.)"' \
+      '(--json)--json[输出 JSON]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      '(--size)--size[指定映像容量（如 500m、2g，默认 200m）]:容量: ' ;;
+    backup) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--image)--image[指定加密映像（默认取配置，再默认 ~/Documents/密钥｜Vault.dmg）]:映像:_files -g "*.dmg(-.)"' \
+      '(--json)--json[输出 JSON]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      ':目标:_files' ;;
+    restore) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--image)--image[指定加密映像（默认取配置，再默认 ~/Documents/密钥｜Vault.dmg）]:映像:_files -g "*.dmg(-.)"' \
+      '(--json)--json[输出 JSON]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      ':备份:_files -g "*.dmg(-.)"' \
+      ':目标:_files' ;;
+  esac
+}
+
+if [[ ${funcstack[1]-} == _vault ]]; then
+  _vault "$@"
+else
+  compdef _vault vault
+fi

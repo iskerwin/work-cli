@@ -1,0 +1,5 @@
+# 改了左边，右边也要看（impact-check）
+vault/cli.py -> completions/_vault | 由 vault --print-completion 生成
+vault/describe.py -> completions/_vault | 由 vault --print-completion 生成
+vault/cli.py -> README.md#命令
+vault/actions.py -> README.md#什么时候会移走原件
