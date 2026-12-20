@@ -40,7 +40,7 @@ def form(path):
         ws[f"{col}4"] = title
     rows = [("核心服务器", "服务器", 2, 100), (None, "交换机", 1, 50), ("安全", "防火墙", 1, 80), (None, "DNS解析", 1, 10)]
     for r, (series, name, q, p) in enumerate(rows, 5):
-        ws.append([f"=ROW()-4", series, name, "台", q, p, f"=F{r}*E{r}" if r % 2 else f"=E{r}*F{r}"])
+        ws.append(["=ROW()-4", series, name, "台", q, p, f"=F{r}*E{r}" if r % 2 else f"=E{r}*F{r}"])
     ws["L6"] = "2026-11-25"                           # a text date under a header the old scan never reached
     ws.merge_cells("B5:B6"); ws.merge_cells("B7:B8")
     ws.append(["合计", None, None, None, None, None, "=SUM(G5:G8)"])
@@ -105,7 +105,7 @@ def clean(path):
     ws["A1"] = "采购明细表"; ws.merge_cells("A1:E1")
     ws.append(["序号", "名称", "数量", "单价（元）", "金额（元）"])
     for i, (name, q, p) in enumerate([("采购 AI 服务 3 项", 2, 100.0), ("硬件设备", 3, 200.0)], 3):
-        ws.append([f"=ROW()-2", name, q, p, f"=C{i}*D{i}"])
+        ws.append(["=ROW()-2", name, q, p, f"=C{i}*D{i}"])
     ws.append([None, "合计", "=SUM(C3:C4)", None, "=SUM(E3:E4)"])
     for row in ws.iter_rows():
         for c in row:
