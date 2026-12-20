@@ -11,11 +11,11 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import book, claims, config, cover, invoice, store
+from . import book, claims, config, cover, invoice
 from .base import CLAIM, KINDS, QUOTA, Stop, file_sha, last_month, now, sha, tilde, yuan
-from .claims import Answers, Work
-from .home import (HANDED, INVOICE_EXT, MONTH, NOT_YET, PACKS, PAID, PAID_STATE, POOL, STATE_NAME, UNKNOWN, Problem, State, describe,
-                   entry, find, key, new_invoice, place, ref, same_as_zip, sound, zip_members)
+from .claims import Work
+from .home import (HANDED, INVOICE_EXT, MONTH, NOT_YET, PACKS, PAID, PAID_STATE, POOL, STATE_NAME, UNKNOWN, State, describe,
+                   find, key, new_invoice, place, ref, same_as_zip, zip_members)
 
 BIG = 50000  # an invoice this large going into 定额报销 is pointed out
 
@@ -152,7 +152,7 @@ def scan(st: State, extra: list[Path], accept: dict[str, int | None] | None = No
         elif f.why or f.doc.issues:
             f.kind, f.why = "bad", f.why or "；".join(f.doc.issues)
             if f.doc.manual and not f.doc.wrong_buyer:
-                f.why += f"；看过没问题就 --accept" + ("" if f.doc.amount else " 文件=金额")
+                f.why += "；看过没问题就 --accept" + ("" if f.doc.amount else " 文件=金额")
         elif like[(f.doc.amount, f.doc.day)] > 1:
             f.kind, f.why = "bad", "疑似重复：没有票号，日期和金额都相同"
         else:

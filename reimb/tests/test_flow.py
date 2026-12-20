@@ -120,7 +120,7 @@ def test_rows_without_invoice_are_left_alone_and_ties_wait(box):
     box.run("import", f, "--pick", "8=收据", "--pick", f"5={number(2)}", "-y")
     assert "没有要改的" in box.run("import", f, "-y")  # 收据 stands though the sheet still says 发票
     box.run("pack", "-y")
-    assert box.packs() == [f"报销人甲_202611_费用报销（140.40元）.zip"]
+    assert box.packs() == ["报销人甲_202611_费用报销（140.40元）.zip"]
     from reimb import book
     assert book.read(box.home / "202611/费用报销/202611报销.xlsx").spent == 14040
 
