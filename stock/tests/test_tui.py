@@ -105,7 +105,7 @@ def test_real_fzf(ui, sh):
     main, side = pty.openpty()
     env = {k: v for k, v in os.environ.items() if not k.startswith("FZF") and k != "ZSH_UI_DIR"} | {"TERM": "xterm-256color", "LANG": "en_US.UTF-8", "LINES": "40", "COLUMNS": "160"}
     if ui:
-        folder = tui.Path(__file__).parents[2] / "zsh-ui"
+        folder = tui.Path(__file__).parents[3] / "zsh-ui"
         if not folder.is_dir():
             pytest.skip("没有 zsh-ui")
         env["ZSH_UI_DIR"] = str(folder)

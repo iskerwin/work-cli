@@ -313,7 +313,7 @@ FZF = shutil.which("fzf")
 @pytest.mark.skipif(not FZF, reason="没有 fzf")
 @pytest.mark.parametrize("ui", ["自带", "zsh-ui"])
 def test_fzf_really_starts(home, ui, base):
-    folder = ROOT.parent / "zsh-ui" if ui == "zsh-ui" else ""
+    folder = ROOT.parents[1] / "zsh-ui" if ui == "zsh-ui" else ""
     if folder and not (folder / "ui.zsh").exists():
         pytest.skip("没有 zsh-ui")
     pid, fd = pty.fork()
@@ -321,9 +321,9 @@ def test_fzf_really_starts(home, ui, base):
         os.environ |= {"TERM": "xterm-256color", "ZSH_UI_DIR": str(folder), "PATH": f"{Path(FZF).parent}:/usr/bin:/bin"}
         os.execv(sys.executable, [sys.executable, "-c", "from tidy import tui; print('选了', tui.choose('整理文件', ['甲 一', '乙 二'], '执行', '退出', '范围 下载' + chr(10) + '下一步 试一下'))"])
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
-    out, end, sent, again = b"", time.time() + 20, False, 0.0
+    out, end, sent, accepted = b"", time.monotonic() + 20, False, False
     try:
-        while time.time() < end:
+        while time.monotonic() < end:
             if select.select([fd], [], [], 0.2)[0]:
                 try:
                     got = os.read(fd, 65536)
@@ -335,12 +335,12 @@ def test_fzf_really_starts(home, ui, base):
                 if b"\x1b[6n" in got:
                     os.write(fd, b"\x1b[1;1R")
             if not sent and "乙".encode() in out and "整理文件".encode() in out:
-                time.sleep(0.3)
-                os.write(fd, "二\r".encode())
-                sent, again = True, time.time() + 1.5
-            elif sent and again and time.time() > again:
+                os.write(fd, "二".encode())
+                sent = True
+            elif sent and not accepted and b"1/2" in out:
+                # 等 fzf 筛到唯一一项后再确认，避免在旧结果上按回车。
                 os.write(fd, b"\r")
-                again = 0
+                accepted = True
     finally:
         os.close(fd)
         os.waitpid(pid, 0)

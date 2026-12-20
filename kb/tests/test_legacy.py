@@ -275,7 +275,7 @@ def test_same_pages_as_desk(place):
     """和装着的旧实现逐字比较（只去掉末尾的校验行）。"""
     import subprocess
 
-    desk = Path(os.environ.get("KB_DESK_REPO") or Path(__file__).parents[2] / "desk")
+    desk = Path(os.environ.get("KB_DESK_REPO") or Path(__file__).parents[3] / "desk")
     if not (desk / "desk/kb/generate.py").is_file():
         pytest.skip("没有 desk 仓库")
     code = "import sys,pathlib;from desk.kb import generate as g;a=[pathlib.Path(x) for x in sys.argv[1:]];print(g.index(*a)+'\\x1f'+g.prices(*a),end='')"
