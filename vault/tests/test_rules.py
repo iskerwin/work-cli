@@ -1,7 +1,6 @@
 """路径、配置、查找、口令入口和给 can 的说明；不需要映像。"""
 import inspect
 import json
-import os
 import re
 from pathlib import Path
 
