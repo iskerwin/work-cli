@@ -11,9 +11,8 @@ from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 
 from . import base, buying, ledger, master, pricing
-from .base import StockError, q
+from .base import StockError
 from .db import Db, sha256
-from .master import title
 
 RISK = ("=", "+", "-", "@", "\t", "\r", "\n")
 NUMERIC = re.compile(r"-?\d{1,12}(\.\d{1,4})?")

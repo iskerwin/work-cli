@@ -1,7 +1,7 @@
 """付款、退款、发票、垫付：交付、付款、发票状态各算各的。"""
 import pytest
 
-from stock import buying, ledger, money, undo
+from stock import buying, money, undo
 from stock import db as D
 from stock.base import Conflict, Duplicate, StockError
 

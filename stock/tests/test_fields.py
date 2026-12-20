@@ -1,5 +1,4 @@
 """--set 和 --line 的每个字段：帮助里写了的，从命令行真的能用；TUI 走同一条命令。"""
-import argparse
 
 import pytest
 
