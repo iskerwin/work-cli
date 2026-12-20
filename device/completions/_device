@@ -1,0 +1,332 @@
+#compdef device
+# 由 device --print-completion 生成，不要手改；改了命令后重新生成（tests 会核对）
+
+_device_fields() {
+  local -a fields=( '系统:智慧消防或弱电智能化' '设备类型:如 烟感、电气火灾探测器、摄像机' '品牌:设备品牌' '设备型号:铭牌上的型号' 'IMEI码:15 位，带校验位' '设备序列号:铭牌上的 SN' '资产编号:甲方或公司贴的资产号' 'ICCID:SIM 卡号，换卡后更新' 'MAC地址:网络设备的 MAC' '条码编号:其他条码' '合同项:对应合同清单的产品名称' '安装位置:现场位置' '点位编号:物理点位（可选）' '安装批次:安装批次名称' '安装日期:YYYY-MM-DD' '运行状态:设备是否在用' '安装状态:是否装在现场' '平台状态:消防平台入库情况' '验收状态:是否验收' '验收日期:YYYY-MM-DD' '来源:设备从哪来' '交接记录编号:领用、退回的交接单号（以后对接 stock）' '备注:其他说明' '设备模型（设备侧）:平台的设备模型' '所属项目（设备侧）:平台里的所属项目' 'IMSI码:SIM 卡的 IMSI' '网络类型:如 NB-IoT、4G' '设备生产时间:YYYY-MM-DD' 'IP地址:网络信息表' '凭据引用:vault 里的条目名（不写密码）' '数据中台:平台的数据中台' '设备3C证书编号:3C 证书编号' '设备批次:厂家批次' '出库服务商:出库的服务商' '设备验证码:摄像头等的验证码' '摄像头接入协议:如 GB28181' '入库日期:YYYY-MM-DD' '入库说明:入库时的说明' '子网掩码:如 255.255.255.0' '网关:默认网关' 'VLAN:VLAN 号' '交换机端口:接在哪台交换机哪个口' '管理协议:怎么登录管理' '管理端口:管理端口号' '管理账号:账号名（不写密码）' '数量:批量、材料的数量' '单位:如 台、个、米' '名称:材料名称' '规格型号:材料或合同项的规格' '用途:材料用在哪' '状态:材料或点位的状态' '产品名称:合同清单的产品名称' '合同数量:合同里的数量' '序号:合同清单的序号（默认自动）' '点位名称:点位叫什么' '主机号:消防主机号' '回路点位:平台的回路点位编码' '入库状态:安装记录里的入库情况' '待核对:核对说明（留空表示已核实）' )
+  local -a found=( '智慧消防:火灾报警、物联网消防、电气火灾等' '弱电智能化:网络、安防、广播、会议等' )
+  if compset -P '系统='; then _describe -t values '系统' found; return; fi
+  local -a found=( '在用:正常运行' '备用:已到场未启用或备机' '停用:拆除或更换后停用' '维修中:在现场维修' '送修:送厂家或维修点' '已回收:收回库房，可再利用' '已报废:不再使用' )
+  if compset -P '运行状态='; then _describe -t values '运行状态' found; return; fi
+  local -a found=( '待安装:已登记，还没装' '已安装:装在现场' '已拆除:从现场拆下' )
+  if compset -P '安装状态='; then _describe -t values '安装状态' found; return; fi
+  local -a found=( '待入库:还没在平台登记' '已入库:平台确认成功' '入库失败:平台返回失败，待重试' '无需入库:离线或弱电设备，不上消防平台' )
+  if compset -P '平台状态='; then _describe -t values '平台状态' found; return; fi
+  local -a found=( '待验收:还没签收' '已验收:已签收并登记日期' )
+  if compset -P '验收状态='; then _describe -t values '验收状态' found; return; fi
+  local -a found=( '采购:本项目采购' '客户自有:客户提供的设备' '历史设备:原有系统留用' '厂家直发:厂家直接发到现场' )
+  if compset -P '来源='; then _describe -t values '来源' found; return; fi
+  local -a found=( 'SSH:命令行（加密）' 'HTTPS:网页管理（加密）' 'HTTP:网页管理（明文，尽量不用）' 'Telnet:命令行（明文，尽量不用）' 'SNMP:网管监控' '串口:Console 线本地管理' '厂家平台:通过厂家云平台或客户端' )
+  if compset -P '管理协议='; then _describe -t values '管理协议' found; return; fi
+  local -a found=( '已领用:材料：从库房领出' '已安装:材料：用在现场' '已退回:材料：退回库房' '在用:点位：点位上有设备' '空置:点位：点位暂无设备' '停用:点位：点位取消' )
+  if compset -P '状态='; then _describe -t values '状态' found; return; fi
+  local -a found=( '待入库:还没上传平台' '无需入库:离线或弱电设备，不上平台' '入库失败:平台返回失败，待重试' )
+  if compset -P '入库状态='; then _describe -t values '入库状态' found; return; fi
+  if compset -P '*='; then _message 值; return; fi
+  _describe -t fields 字段 fields -S '='
+}
+_device_keys() {
+  local -a found=( '根目录:公司文件夹所在的目录' '读图渠道:默认读图渠道（claude、codex 或 local）' '模板:平台入库模板路径' '平台项目:平台里的所属项目（设备侧）' '默认品牌:铭牌上没有品牌时填写的品牌' '位置.:水印位置改写，如 位置.天面=屋顶' '型号.:按型号补字段，如 型号.ZK-109C.品牌=智控' )
+  local -a channels=( 'claude:Claude Code 命令行读图' 'codex:Codex 命令行读图' 'local:只做本地预检，不发送照片' )
+  if compset -P '读图渠道='; then _describe -t values 渠道 channels; return; fi
+  if compset -P '(根目录|模板)='; then _files; return; fi
+  if compset -P '*='; then _message 值; return; fi
+  _describe -t keys 键 found -S '='
+}
+# 设备和照片按命令行里第一个目录动态取（device _complete 只读，不改文件）
+_device_where() { local w; for w in ${words[2,-1]}; do [[ $w != -* && -d ${~w} ]] && { print -r -- ${~w}; return; }; done }
+_device_devices() {
+  local -a found; found=( ${(f)"$(command device _complete devices "$(_device_where)" 2>/dev/null)"} )
+  _describe -t devices 设备 found
+}
+_device_photos() {
+  local -a found; found=( ${(f)"$(command device _complete photos "$(_device_where)" 2>/dev/null)"} )
+  _describe -t photos 照片 found
+}
+
+_device() {
+  if (( CURRENT == 2 )); then
+    local ret=1
+    local curcontext="${curcontext%:*}:local-ordered"
+    local -a found labels
+    found=( scan edit install platform )
+    labels=( 'scan      -- 识别安装照片并生成设备安装记录' 'edit      -- 修改安装批次或项目清单里的设备' 'install   -- 登记安装、移机或拆除' 'platform  -- 平台入库表、入库结果和消防主机点位表' )
+    compadd -V '安装与入库' -X '安装与入库' -l -d labels -a found && ret=0
+    found=( list show add point ledger adopt )
+    labels=( 'list      -- 列出设备，或目录里的表格' 'show      -- 查看设备或项目的详情和履历' 'add       -- 登记设备、批量设备、材料、点位或合同项' 'point     -- 管理物理点位档案' 'ledger    -- 公司台账：独立汇总、汇总进台账或拆分' 'adopt     -- 接管旧清单、安装记录和台账' )
+    compadd -V '清单与台账' -X '清单与台账' -l -d labels -a found && ret=0
+    found=( accept service backup check )
+    labels=( 'accept    -- 生成验收单或登记签收日期' 'service   -- 登记维修、送修、更换、回收、质保或报废' 'backup    -- 清单备份，网络设备配置备份和管理方式' 'check     -- 检查清单、标识冲突和索引' )
+    compadd -V '验收与维护' -X '验收与维护' -l -d labels -a found && ret=0
+    found=( config )
+    labels=( 'config    -- 查看或设置设备规则' )
+    compadd -V '系统设置' -X '系统设置' -l -d labels -a found && ret=0
+    found=( history undo )
+    labels=( 'history   -- 查看操作历史' 'undo      -- 撤销指定操作（先检查后续改动）' )
+    compadd -V '操作记录' -X '操作记录' -l -d labels -a found && ret=0
+    [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--root[指定公司文件夹所在的根目录（默认取设置）]:目录:_files -/' '--json[输出 JSON（给脚本和 AI）]' && ret=0
+    return ret
+  fi
+  local cmd=$words[2]
+  shift words; (( CURRENT-- ))
+  case $cmd in
+    list) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--root)--root[指定公司文件夹所在的根目录（默认取设置）]:目录:_files -/' \
+      '(--json)--json[输出 JSON（给脚本和 AI）]' \
+      '::目录:_files -/' \
+      '(--view)--view[指定视图（默认全部）]:视图:((全部\:'\''全部设备'\'' 待入库\:'\''平台状态待入库或入库失败'\'' 待验收\:'\''已安装还没验收'\'' 维修中\:'\''维修中或送修'\'' 待安装\:'\''登记了还没装'\'' 已拆除\:'\''拆除、回收或报废的'\''))' \
+      '(--query)--query[按编号、类型、位置等筛选（空格分隔多个词）]:关键词: ' \
+      '(--ident)--ident[跨项目精确查找（IMEI、SN、MAC、资产编号、设备编号；可写 "SN xxx"、"MAC xxx"）]:标识: ' \
+      '(--files)--files[只列出目录里的 Excel 表格]' \
+      '(--use)--use[项目里有多份有效清单时指定用哪份]:清单:_files' ;;
+    show) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--root)--root[指定公司文件夹所在的根目录（默认取设置）]:目录:_files -/' \
+      '(--json)--json[输出 JSON（给脚本和 AI）]' \
+      ':设备或项目:_files -/' \
+      '(--project)--project[在这个项目里找设备（默认按索引在全部项目里找）]:项目:_files -/' ;;
+    add) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--root)--root[指定公司文件夹所在的根目录（默认取设置）]:目录:_files -/' \
+      '(--json)--json[输出 JSON（给脚本和 AI）]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      ':项目:_files -/' \
+      '(--kind)--kind[指定登记的类别（默认设备）]:类别:((设备\:'\''逐台登记，生成永久设备编号'\'' 批量\:'\''按数量登记，不逐台'\'' 材料\:'\''线缆、配件等材料'\'' 点位\:'\''物理点位档案（可选）'\'' 合同\:'\''合同清单的一项'\''))' \
+      '*--set[填写字段（可重复）]:字段=值:_device_fields' \
+      '(--use)--use[项目里有多份有效清单时指定用哪份]:清单:_files' ;;
+    edit) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--root)--root[指定公司文件夹所在的根目录（默认取设置）]:目录:_files -/' \
+      '(--json)--json[输出 JSON（给脚本和 AI）]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      ':目录:_files -/' \
+      '(--in)--in[指定改安装批次还是项目清单（默认按目录判断）]:对象:((批次\:'\''改照片目录里的设备安装记录'\'' 清单\:'\''改项目设备清单里的正式设备'\''))' \
+      '*--device[指定要修改的设备（可重复，默认整批或全部，先列出影响范围）]:设备编号:_device_devices' \
+      '*--set[设置字段（可重复，值留空为清除）]:字段=值:_device_fields' \
+      '(--photo)--photo[指定要关联的照片（文件名，项目清单里写项目内的相对路径）]:照片:_device_photos' \
+      '*--link[把 --photo 关联到设备（可重复，人工确认，重读不覆盖）]:设备编号:_device_devices' \
+      '*--unlink[排除 --photo 与设备的关联（可重复）]:设备编号:_device_devices' \
+      '(--role)--role[照片角色（默认近景）]:角色:((铭牌\:'\''能读出编号的标签特写'\'' 近景\:'\''设备安装处'\'' 全景\:'\''含多台设备或整个区域'\'' 其他\:'\''与设备无关或待定'\''))' \
+      '(--project)--project[外部照片目录所属的项目]:项目目录:_files -/' \
+      '(--template)--template[指定平台入库模板（取下拉选项）]:模板文件:_files' \
+      '(--project-name)--project-name[指定平台里的所属项目（设备侧）]:平台项目: ' \
+      '(--batch-name)--batch-name[指定安装批次名称]:批次名: ' \
+      '(--note)--note[写进变更记录的说明]:说明: ' \
+      '(--use)--use[项目里有多份有效清单时指定用哪份]:清单:_files' ;;
+    scan) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--root)--root[指定公司文件夹所在的根目录（默认取设置）]:目录:_files -/' \
+      '(--json)--json[输出 JSON（给脚本和 AI）]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      ':目录:_files -/' \
+      '(--project)--project[外部照片目录所属的项目]:项目目录:_files -/' \
+      '(--batch-name)--batch-name[指定安装批次名称（默认项目内相对路径）]:批次名: ' \
+      '(--project-name)--project-name[指定平台里的所属项目（设备侧）]:平台项目: ' \
+      '(--template)--template[指定平台入库模板（取下拉选项）]:模板文件:_files' \
+      '*--set[补充整批设备的字段（单台修改请用 device edit）]:字段=值:_device_fields' \
+      '(--model)--model[指定读图渠道（默认取设置，发送前先确认张数）]:渠道:((claude\:'\''Claude Code 命令行读图'\'' codex\:'\''Codex 命令行读图'\'' local\:'\''只做本地预检，不发送照片'\''))' \
+      '(--from-read)--from-read[复用旧版 read 的本地识别结果，不发送照片]:识别结果目录:_files' \
+      '(--refresh)--refresh[重新识别全部照片（人工改过的字段和确认过的关联保留）]' ;;
+    point) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--root)--root[指定公司文件夹所在的根目录（默认取设置）]:目录:_files -/' \
+      '(--json)--json[输出 JSON（给脚本和 AI）]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      ':项目:_files -/' \
+      '::动作:((list\:'\''列出点位'\'' add\:'\''新增点位'\'' edit\:'\''修改点位字段'\'' link\:'\''把设备关联到点位'\'' unlink\:'\''解除点位上的设备'\'' import\:'\''从平台点位导入表建点位（按回路点位去重）'\''))' \
+      '::点位: ' \
+      '*--set[点位字段（可重复，如 点位名称=一层走廊）]:字段=值:_device_fields' \
+      '*--device[link、unlink 的设备]:设备编号:_device_devices' \
+      '(--use)--use[项目里有多份有效清单时指定用哪份]:清单:_files' ;;
+    install) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--root)--root[指定公司文件夹所在的根目录（默认取设置）]:目录:_files -/' \
+      '(--json)--json[输出 JSON（给脚本和 AI）]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      ':项目:_files -/' \
+      ':设备:_device_devices' \
+      ':动作:((安装\:'\''装到现场（需位置或点位）'\'' 移机\:'\''换到新位置或点位'\'' 拆除\:'\''从现场拆下，运行状态改停用'\''))' \
+      '(--location)--location[新的安装位置]:安装位置: ' \
+      '(--point)--point[装到的点位（点位可选）]:点位编号: ' \
+      '(--date)--date[发生日期（默认今天）]:YYYY-MM-DD: ' \
+      '(--note)--note[原因或说明]:说明: ' \
+      '(--use)--use[项目里有多份有效清单时指定用哪份]:清单:_files' ;;
+    platform) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--root)--root[指定公司文件夹所在的根目录（默认取设置）]:目录:_files -/' \
+      '(--json)--json[输出 JSON（给脚本和 AI）]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      ':动作:((export\:'\''生成平台设备批量入库表（不改变入库状态）'\'' import\:'\''按平台结果回填，或把入库表、待确认清单写进清单'\'' points\:'\''把消防主机点位表转成平台点位导入表'\''))' \
+      '::来源:_files -/' \
+      '::模板:_files' \
+      '(--from)--from[export 根据什么生成（默认按来源判断）]:来源:((photos\:'\''根据照片目录（先识别新照片）'\'' list\:'\''根据项目设备清单（待入库和入库失败的）'\'' ledger\:'\''根据公司台账'\''))' \
+      '(--project)--project[所属项目]:项目目录:_files -/' \
+      '(--template)--template[指定平台入库模板]:模板文件:_files' \
+      '(--project-name)--project-name[指定平台里的所属项目（设备侧）]:平台项目: ' \
+      '(--batch-name)--batch-name[指定安装批次名称]:批次名: ' \
+      '*--set[补充整批设备的字段]:字段=值:_device_fields' \
+      '*--device[只导出指定设备（可重复）]:设备编号:_device_devices' \
+      '(--model)--model[指定读图渠道（照片来源时）]:渠道:((claude\:'\''Claude Code 命令行读图'\'' codex\:'\''Codex 命令行读图'\'' local\:'\''只做本地预检，不发送照片'\''))' \
+      '(--from-read)--from-read[复用旧版 read 的本地识别结果]:识别结果目录:_files' \
+      '(--refresh)--refresh[重新识别全部照片]' \
+      '(--overwrite)--overwrite[允许直接覆盖已有入库表（配合 -y 使用）]' \
+      '(--new-version)--new-version[另存新版入库表，文件名附加时间戳]' \
+      '(--ready)--ready[仅导出必填项齐全的设备]' \
+      '(--pending)--pending[仅导出尚未入库的设备]' \
+      '(--draft)--draft[允许导出缺少必填项的草稿]' \
+      '(-o --output)-o[指定输出文件（不覆盖已有文件）]:文件:_files' \
+      '(-o --output)--output[指定输出文件（不覆盖已有文件）]:文件:_files' \
+      '(--all-success)--all-success[import：确认这份表或上次导出的设备全部入库成功]' \
+      '*--success[import：入库成功的设备（可重复）]:IMEI: ' \
+      '*--failed[import：入库失败的设备（可重复）]:IMEI: ' \
+      '(--result)--result[import：平台结果表（含 IMEI码、结果两列）]:结果表:_files' \
+      '(--update)--update[import：允许覆盖清单里已有的不同值]' \
+      '(--sync)--sync[import：之后汇总进公司台账（另一次操作，单独撤销）]' \
+      '(--host)--host[points：主机编码规则（--list 查看）]:主机规则:((海湾-GST5000H\:'\''待验证：JB-QG-GST5000H、JB-QT-GST5000H、GSTN3200'\'' 海湾-GST5000H-新国标\:'\''待验证：新国标 GST5000H'\'' 海湾-GST200\:'\''仅有规则：GST200'\'' 海湾-GST200H\:'\''仅有规则：GST200H'\'' 海湾-GST5000/9000\:'\''仅有规则：GST5000、GST9000'\'' 海湾-GST1500H\:'\''仅有规则：GST1500H'\'' 青鸟\:'\''仅有规则：5 系列、11S、11SF、21SF；爱德 AD8100G 同此'\'' 三江-A8020\:'\''待验证：A8020、C8020'\'' 三江-A220/A310\:'\''仅有规则：JB_QBL_A220、JB_QBL_A310 等'\'' 三江-A116/9116\:'\''仅有规则：A116、9116'\'' 三江-9000\:'\''仅有规则：JB-QTL-9000'\'' 利达\:'\''仅有规则：EN 系列、128 系列'\'' 泰和安\:'\''仅有规则：300 系列、3016 系列、LA040'\'' 赋安-FS51\:'\''仅有规则：FS50、FS51、FS52'\'' 西门子\:'\''仅有规则：FC18 系列'\'' 营口山鹰\:'\''仅有规则：YBZ2032、YBZ4064A'\'' 营口天成\:'\''仅有规则：TC50、TC51'\'' 赛科\:'\''仅有规则：SCM5、JB-QT-SCM7'\'' 防威\:'\''仅有规则：19000 系列'\'' 尼特\:'\''仅有规则：NT8 系列'\'' 依爱\:'\''仅有规则：60、80、90 系列'\'' 鼎信\:'\''仅有规则：TS3200'\'' 松江\:'\''仅有规则：3208、9108'\'' 海康\:'\''仅有规则：83 系列'\'' 国泰怡安\:'\''仅有规则：JB_TTZL_GK702'\'' 河马\:'\''仅有规则：HM3201'\'' 奥瑞纳\:'\''仅有规则：4800（232 数据采集）'\''))' \
+      '(--host-no)--host-no[points：平台消控室向导填的主机号，与点位表核对]:主机号: ' \
+      '(--keep-missing)--keep-missing[points：缺注释的点也导入，位置写待补注释]' \
+      '(--list)--list[points：列出各主机编码规则和验证状态]' ;;
+    accept) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--root)--root[指定公司文件夹所在的根目录（默认取设置）]:目录:_files -/' \
+      '(--json)--json[输出 JSON（给脚本和 AI）]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      ':项目:_files -/' \
+      '(--contract)--contract[指定验收依据（合同 .docx 的工程量清单，或报价、采购 .xlsx）]:合同文件:_files' \
+      '(--batch-name)--batch-name[仅验收指定批次]:批次名: ' \
+      '*--device[仅验收指定设备（可重复）]:设备编号:_device_devices' \
+      '(--template)--template[指定验收单模板（前 20 行有清单字段表头）]:模板文件:_files' \
+      '(--confirm-date)--confirm-date[登记实际签收日期（只在确已签收时用）]:YYYY-MM-DD: ' \
+      '(--pending)--pending[仅验收尚未验收的设备]' \
+      '(--style)--style[指定验收单类型（默认安装）]:验收类型:((安装\:'\''按合同逐台附铭牌和安装照片，A4 横向签字'\'' 材料\:'\''材料清单和设备清单'\'' 增项\:'\''合同外的设备'\'' 核对\:'\''合同数量与实装数量对比'\''))' \
+      '(-o --output)-o[指定验收单路径（不覆盖已有文件）]:文件:_files' \
+      '(-o --output)--output[指定验收单路径（不覆盖已有文件）]:文件:_files' \
+      '(--note)--note[写进变更记录的说明]:说明: ' \
+      '(--use)--use[项目里有多份有效清单时指定用哪份]:清单:_files' ;;
+    service) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--root)--root[指定公司文件夹所在的根目录（默认取设置）]:目录:_files -/' \
+      '(--json)--json[输出 JSON（给脚本和 AI）]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      ':项目:_files -/' \
+      ':设备:_device_devices' \
+      ':动作:((维修\:'\''运行状态改维修中'\'' 恢复\:'\''修好后恢复在用'\'' 送修\:'\''送厂家维修，并从现场拆下'\'' 回收\:'\''收回库房，并拆下'\'' 质保\:'\''只记一条质保履历'\'' 报废\:'\''不再使用，并拆下'\'' 更换\:'\''换下旧设备，新设备装到原位置和点位'\''))' \
+      '(--replacement)--replacement[更换：已登记的新设备]:新设备编号:_device_devices' \
+      '*--set[更换：新设备的标识和字段（未登记时）]:字段=值:_device_fields' \
+      '(--old-state)--old-state[更换：旧设备换下后的运行状态（默认停用）]:状态:((停用\:'\''换下后停用'\'' 送修\:'\''换下后送修'\'' 已回收\:'\''换下后收回库房'\'' 已报废\:'\''换下后报废'\''))' \
+      '(--date)--date[发生日期（默认今天）]:YYYY-MM-DD: ' \
+      '(--note)--note[原因或说明（质保可写到期日）]:说明: ' \
+      '(--use)--use[项目里有多份有效清单时指定用哪份]:清单:_files' ;;
+    backup) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--root)--root[指定公司文件夹所在的根目录（默认取设置）]:目录:_files -/' \
+      '(--json)--json[输出 JSON（给脚本和 AI）]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      ':项目:_files -/' \
+      '::动作:((清单\:'\''备份项目设备清单 Excel（默认）'\'' config\:'\''登记网络设备的一版加密配置备份（只记引用）'\'' versions\:'\''查看配置备份版本和管理方式（不显示密码）'\'' access\:'\''登记管理协议、端口、账号和凭据引用'\''))' \
+      '::设备:_device_devices' \
+      '(--list)--list[清单：列出已有备份]' \
+      '(--restore)--restore[清单：从备份恢复（文件名或路径；恢复本身也能撤销）]:备份: ' \
+      '(--file)--file[config：加密配置文件（vault\:名称，或加密文件路径；原件不动）]:引用: ' \
+      '(--encryption)--encryption[config：文件的加密方式（vault\: 引用默认 vault）]:方式:((vault\:'\''已用 vault 加密保存，文件引用写 vault 里的名称'\'' gpg\:'\''GPG 加密文件'\'' age\:'\''age 加密文件'\'' 加密压缩\:'\''带密码的压缩包（密码另存 vault）'\'' 厂家加密\:'\''设备导出时自带加密'\''))' \
+      '(--version)--version[config：版本名（默认 v1、v2…）]:版本: ' \
+      '(--date)--date[config：备份日期（默认今天）]:YYYY-MM-DD: ' \
+      '(--protocol)--protocol[access：管理协议]:协议:((SSH\:'\''命令行（加密）'\'' HTTPS\:'\''网页管理（加密）'\'' HTTP\:'\''网页管理（明文，尽量不用）'\'' Telnet\:'\''命令行（明文，尽量不用）'\'' SNMP\:'\''网管监控'\'' 串口\:'\''Console 线本地管理'\'' 厂家平台\:'\''通过厂家云平台或客户端'\''))' \
+      '(--port)--port[access：管理端口]:端口: ' \
+      '(--account)--account[access：管理账号（只写账号名，不写密码）]:账号: ' \
+      '(--credential)--credential[access：凭据引用（密码放 vault）]:vault\:名称: ' \
+      '(--note)--note[写进变更记录的说明]:说明: ' \
+      '(--use)--use[项目里有多份有效清单时指定用哪份]:清单:_files' ;;
+    check) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--root)--root[指定公司文件夹所在的根目录（默认取设置）]:目录:_files -/' \
+      '(--json)--json[输出 JSON（给脚本和 AI）]' \
+      '*:项目:_files -/' \
+      '(--rebuild)--rebuild[删掉索引后按清单重建]' ;;
+    ledger) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--root)--root[指定公司文件夹所在的根目录（默认取设置）]:目录:_files -/' \
+      '(--json)--json[输出 JSON（给脚本和 AI）]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      '::动作:((export\:'\''各项目清单 → 独立汇总表（不碰台账）'\'' collect\:'\''各项目清单 → 台账下一版（先报冲突，提交前核对基准）'\'' split\:'\''台账 → 各项目新清单（迁移一次）'\''))' \
+      '(--company)--company[只处理这家公司]:公司: ' \
+      '(-o --output)-o[export 的输出文件（默认放到输出目录）]:文件:_files' \
+      '(-o --output)--output[export 的输出文件（默认放到输出目录）]:文件:_files' ;;
+    adopt) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--root)--root[指定公司文件夹所在的根目录（默认取设置）]:目录:_files -/' \
+      '(--json)--json[输出 JSON（给脚本和 AI）]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      '*:项目:_files -/' \
+      '(--all)--all[接管全部项目]' \
+      '(--use)--use[项目里有多份有效清单时指定用哪份]:清单:_files' \
+      '(--pending)--pending[同时接管旧流程的待确认清单（只取标了确认的行）]:待确认清单:_files' \
+      '(--from-ledger)--from-ledger[同时把公司台账里本项目的设备拆进清单]' ;;
+    config) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--root)--root[指定公司文件夹所在的根目录（默认取设置）]:目录:_files -/' \
+      '(--json)--json[输出 JSON（给脚本和 AI）]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      '::目录:_files -/' \
+      '(--company)--company[将规则应用于项目所属公司]' \
+      '*--set[设置规则（可重复，值留空为移除）]:键=值:_device_keys' ;;
+    history) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--root)--root[指定公司文件夹所在的根目录（默认取设置）]:目录:_files -/' \
+      '(--json)--json[输出 JSON（给脚本和 AI）]' \
+      '::项目:_files -/' \
+      '(--limit)--limit[最多显示的条数（默认 20）]:条数: ' \
+      '(--steps)--steps[列出每一步改动]' ;;
+    undo) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--root)--root[指定公司文件夹所在的根目录（默认取设置）]:目录:_files -/' \
+      '(--json)--json[输出 JSON（给脚本和 AI）]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      '::编号: ' ;;
+  esac
+}
+
+if [[ ${funcstack[1]-} == _device ]]; then
+  _device "$@"
+else
+  compdef _device device
+fi
