@@ -1,0 +1,160 @@
+#compdef tidy
+# 由 tidy --print-completion 生成，不要手改；改了命令后重新生成（tests 会核对）
+
+_tidy_scope() {
+  local -a scopes=(
+    'work:工作资料（iCloud 的 Work，可用 TIDY_WORK 指定）'
+    'documents:个人资料（文稿）'
+    'downloads:下载'
+    'desktop:桌面'
+    'all:全部范围'
+  )
+  _describe -t scopes 范围 scopes
+  _files -/
+}
+
+_tidy_root() {
+  if compset -P '*='; then
+    _files -/
+    return
+  fi
+  local -a roots=(
+    'work:按 Work 的规则'
+    'documents:按文稿的规则'
+    'custom:只按文件名规则（不要求顶层目录的写法）'
+  )
+  _describe -t roots 区域 roots -S =
+}
+
+_tidy() {
+  local curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+  _arguments -C '(-h --help)-h[显示用法]' \
+    '(-h --help)--help[显示用法]' \
+    '(--json)--json[输出 JSON]' \
+    '1: :->command' \
+    '*:: :->rest' && ret=0
+  if [[ $state == command ]]; then
+    local curcontext="${curcontext%:*}:local-ordered"
+    local -a found labels
+    found=( sort rename archive ask )
+    labels=( 'sort     -- 整理散落或放错位置的文件' 'rename   -- 按命名规则重命名文件' 'archive  -- 将指定文件归档到指定目录' 'ask      -- 处理待定问题（归位、指定目录或保留）' )
+    compadd -V '整理归档' -X '整理归档' -l -d labels -a found && ret=0
+    found=( find dupes )
+    labels=( 'find     -- 按名称查找文件（默认在 Work 中）' 'dupes    -- 按内容查找重复文件（只看不动）' )
+    compadd -V '查找与查重' -X '查找与查重' -l -d labels -a found && ret=0
+    found=( keep rules )
+    labels=( 'keep     -- 固定文件的名字或位置' 'rules    -- 查看或删除学到的归位规则' )
+    compadd -V '规则设置' -X '规则设置' -l -d labels -a found && ret=0
+    found=( history undo )
+    labels=( 'history  -- 查看操作记录' 'undo     -- 撤销一次操作' )
+    compadd -V '操作记录' -X '操作记录' -l -d labels -a found && ret=0
+    return ret
+  fi
+  [[ $state == rest ]] || return ret
+  case $line[1] in
+    sort) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--json)--json[输出 JSON]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      '(--new)--new[重新生成归位建议]' \
+      '*--only[仅执行指定编号的建议（可重复，其余保留）]:编号: ' \
+      '(--full)--full[检查全部文件（默认仅检查有改动的文件）]' \
+      '(--quarantine)--quarantine[同时将清理建议移到隔离区（可撤销，不删除）]' \
+      '(--model)--model[请模型给待定文件提建议（默认不用，发送前需亲手确认）]:模型:((codex\:"OpenAI Codex（联网）" claude\:"Claude（联网）" ollama\:"本机 Ollama（不联网）"))' \
+      '*--scope[指定范围或目录（可重复，默认 Work、文稿、下载、桌面）]:范围:_tidy_scope' ;;
+    rename) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--json)--json[输出 JSON]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      '*--root[指定区域和目录，如 work=…（可重复，默认 Work 和文稿）]:区域=路径:_tidy_root' \
+      '*--scope[指定范围或目录（可重复，默认 Work、文稿）]:范围:_tidy_scope' ;;
+    archive) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--json)--json[输出 JSON]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      ':文件:_files' \
+      '(--to)--to[目标目录（需已存在，在归档范围内）]:目录:_files -/' \
+      '(--name)--name[指定新文件名（不能换扩展名）]:文件名: ' \
+      '(--rule)--rule[按命名规则改名（默认保留原名）]' \
+      '(--new-version)--new-version[已有同名文件时作为新版本（已有的收进 旧版本/）]' \
+      '(--cross)--cross[允许换公司、换项目或换范围（默认拒绝）]' ;;
+    ask) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--json)--json[输出 JSON]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      '::编号: ' \
+      '::选择:((place\:"放到建议的位置" version\:"作为新版本（已有的收进 旧版本/）" keep\:"保持原样，以后不再问" clean\:"移到隔离区（可撤销）" rename\:"按命名规则改名" accept\:"采用这条规则"))' \
+      '(--to)--to[指定目标目录（需已存在）]:目录:_files -/' \
+      '(--cross)--cross[允许换公司、换项目或换范围（默认拒绝）]' ;;
+    find) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--json)--json[输出 JSON]' \
+      '*:词: ' \
+      '*--type[指定文件类型或扩展名，如 .dwg（可重复）]:类型:((文档\:"Word、Pages、文本" 表格\:"Excel、Numbers、CSV" 演示\:"PowerPoint、Keynote" PDF\:"PDF 文件" 图片\:"照片、截图、设计稿" 图纸\:"CAD、Visio、draw.io" 音视频\:"录音、音乐、视频" 压缩包\:"zip、rar、7z 等" 安装包\:"dmg、pkg、exe、msi"))' \
+      '(--since)--since[仅列出该日期之后改过的（如 2026-12-01、7d）]:日期: ' \
+      '(--until)--until[仅列出该日期之前改过的（含当天）]:日期: ' \
+      '(--open)--open[打开匹配文件]' \
+      '(--reveal)--reveal[在访达中定位文件]' \
+      '(--index)--index[指定要打开或定位的结果编号]:编号: ' \
+      '*--scope[指定范围或目录（可重复，默认 Work）]:范围:_tidy_scope' ;;
+    dupes) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--json)--json[输出 JSON]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      '*:目录:_files -/' \
+      '*--quarantine[将指定的重复文件移到隔离区（可重复，需有另一份相同的）]:文件:_files' \
+      '*--scope[指定范围或目录（可重复，默认 Work、文稿、下载、桌面）]:范围:_tidy_scope' ;;
+    keep) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--json)--json[输出 JSON]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      '*:文件:_files' \
+      '(--mode)--mode[指定固定方式（默认 all）]:方式:((name\:"固定名字，改名时跳过" place\:"固定位置，不再建议归位" all\:"名字和位置都不动"))' \
+      '(--remove)--remove[取消固定（不动文件）]' ;;
+    rules) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--json)--json[输出 JSON]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      '(--remove)--remove[删除一条规则（不动文件，不能撤销）]:编号: ' ;;
+    history) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--json)--json[输出 JSON]' \
+      '::编号: ' ;;
+    undo) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--json)--json[输出 JSON]' \
+      '(-n --dry-run)-n[仅预览改动，不执行]' \
+      '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
+      '(-y --yes)-y[跳过确认，直接执行]' \
+      '(-y --yes)--yes[跳过确认，直接执行]' \
+      '::编号: ' ;;
+  esac
+}
+
+if [[ ${funcstack[1]-} == _tidy ]]; then
+  _tidy "$@"
+else
+  compdef _tidy tidy
+fi
