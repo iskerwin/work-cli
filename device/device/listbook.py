@@ -252,7 +252,7 @@ class ListBook:
                 if key and key in (d.get('旧识别键') or '').split('；'):
                     hits.setdefault(d['设备编号'], []).append('旧识别键')
         if len(hits) > 1:
-            return None, [f'标识指向不同设备，没有合并：' + '；'.join(f'{k}（{"、".join(v)}）' for k, v in hits.items())]
+            return None, ['标识指向不同设备，没有合并：' + '；'.join(f'{k}（{"、".join(v)}）' for k, v in hits.items())]
         if not hits:
             return None, []
         ident = next(iter(hits))

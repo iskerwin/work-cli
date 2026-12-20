@@ -1,6 +1,5 @@
 """验收：按合同逐台附照片的 A4 验收单（旧测试移植）、按批次或待验收的范围、材料、增项、核对，以及签收日期才改验收状态。"""
 import zipfile
-from datetime import date
 
 import pytest
 from openpyxl import Workbook, load_workbook

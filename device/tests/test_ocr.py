@@ -1,6 +1,5 @@
 """本地识别：macOS Vision 离线读合成铭牌的文字和条码（不发图、不下载），疑似编号待人工确认后才导出；工具缺失、坏图、
 一图多号等失败路径明确降级。"""
-import platform as _platform
 import shutil
 import sys
 

@@ -1,5 +1,4 @@
 """照片 → 设备安装记录 → 入库表 → 平台结果 → 项目设备清单：增量识别、发送前确认、生成不改状态、结果才改状态、可撤销。"""
-from openpyxl import load_workbook
 
 from device import listbook as lb, records as rec
 from conftest import DEVICES, NEW_IMEI, photo, run

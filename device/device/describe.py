@@ -132,7 +132,7 @@ def grouped(groups, about: dict[str, str], quote, pad: str = "    ") -> list[str
 
 def completion(top: argparse.ArgumentParser) -> str:
     """completions/_device：命令、选项和每个固定词都带说明，与 -h 同源；设备、照片按当前目录动态取。"""
-    from . import cli, listbook as lb
+    from . import cli
 
     sub = _sub(top)
 

@@ -9,7 +9,7 @@ import pytest
 from openpyxl import Workbook, load_workbook
 
 from device import xl
-from conftest import DEVICES, LEDGER_COLS, NEW_IMEI, OPTIONS, make_ledger, make_template, run as inproc
+from conftest import DEVICES, LEDGER_COLS, NEW_IMEI, OPTIONS, make_ledger, make_template
 
 PENDING_FIELDS = ('安装位置', '设备类型', '品牌', '设备型号', '设备模型（设备侧）', 'IMEI码', '设备序列号', 'ICCID', '安装日期')
 RECOGNIZED = [
