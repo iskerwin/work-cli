@@ -1,0 +1,306 @@
+# 用于核对目录与 AGENTS.md，不改动文件。
+[[scope]]
+path = "icloud:"
+mode = "check-only"
+children = ["Work", "Documents", "Desktop", "Downloads", "Pictures", "Music", "iCost"]
+note = "iCloud 云盘根目录；Documents、Desktop 就是 ~/Documents、~/Desktop（「桌面与文稿」同步）"
+
+[[scope]]
+path = "icloud:Work"
+mode = "managed"
+kind = "work"
+tag_top = ["中健中科｜ZJZK"]
+agents = true
+
+[scope.children]
+"中健中科｜ZJZK/" = "合作方中健中科（侨森集团）的项目资料"
+"柴鹿科技｜Chailu/" = "本公司柴鹿科技的资料：`03_技术资料/`、`07_内部行政/人事/`、`08_报销/`"
+"归档｜Archive/" = "已结束的网络、弱电项目；以后结束的公司也整体移进来"
+
+[numbering]
+agents = "icloud:Work"
+"00" = "项目库（生成物，由工具管）"
+"01" = "客户项目"
+"02" = "合同模板与框架协议"
+"03" = "技术资料"
+"04" = "产品交付包"
+"05" = "宣传推广"
+"06" = "培训资料"
+"07" = "内部行政"
+"08" = "报销"
+
+[[scope]]
+path = "icloud:Work/中健中科｜ZJZK"
+mode = "managed"
+children = ["00_数智消防项目库", "01_客户项目", "02_合同模板与框架协议", "03_技术资料", "04_产品交付包", "05_宣传推广", "06_培训资料", "07_内部行政"]
+
+[[scope]]
+path = "icloud:Work/中健中科｜ZJZK/00_数智消防项目库"
+mode = "other-owner"
+
+[[scope]]
+path = "icloud:Work/柴鹿科技｜Chailu"
+mode = "managed"
+children = ["03_技术资料", "07_内部行政", "08_报销"]
+
+[[scope]]
+path = "icloud:Work/柴鹿科技｜Chailu/08_报销"
+mode = "other-owner"
+note = "由独立的 reimb 工具管（~/Developer/work-cli/reimb）"
+
+[[scope]]
+path = "icloud:Work/归档｜Archive"
+mode = "managed"
+note = "结束的项目和公司整体移进来；tidy rename 照常改名，子项不登记"
+
+[[scope]]
+path = "docs:"
+mode = "managed"
+kind = "documents"
+apps = ["Adobe", "Autodesk", "CADReader"]
+absent = ["恢复码｜RC"]
+agents = true
+
+[scope.children]
+"证件｜ID/" = "`身份证件/`、`地址证明/`、`政务办理/`"
+"财务｜Finance/" = "`银行账户/`、`税务/`、`保险/`、`购物凭证/`"
+"履历｜Resume/" = "`简历/`、`证书/`、`工作证明/`、`个人测评/`；别人的简历放 `他人简历/`"
+"知识｜Knowledge/" = "`书籍/`：电子书，按主题分 `摄影设计/`、`小说/`、`科比/`、`英语/`、`技术/`、`生活/`、`其他/`；`网络工程/`：`认证题库/`、`学习文档/`、`思维导图/`、`锐捷园区网课程/`"
+"配置｜Config/" = "`字体/`、`Raycast/`、`浏览器脚本/`、`备份/`、`软件安装包/`（只放需要长期保留的）"
+"密钥｜Vault.dmg" = "加密磁盘映像：账号恢复码、私钥、明文密码都放这里，用 `vault add <文件>` 放进来。不改名、不移动，不读取内容；根目录只允许这一个文件"
+
+[[scope]]
+path = "docs:知识｜Knowledge"
+mode = "managed"
+children = ["书籍", "网络工程"]
+shelves = ["书籍"]
+
+[[scope]]
+path = "docs:配置｜Config"
+mode = "check-only"
+note = "字体、脚本、安装包的名字由软件决定，tidy rename 不进去"
+
+[[scope]]
+path = "docs:密钥｜Vault.dmg"
+mode = "other-owner"
+
+[[scope]]
+path = "icloud:Pictures"
+mode = "managed"
+agents = true
+
+[scope.children]
+"标志头像｜Logo/" = "个人 Logo 和头像：导出文件放在根目录，`源文件/` 放 `.ai` 源文件，`favicon/` 放网站图标"
+"壁纸｜Wallpaper/" = "按设备分为 `Mac/`、`iPad/`、`iPhone/`"
+"卡面设计｜CardArt/" = "交通卡、银行卡的卡面设计"
+"历史照片｜History/" = "值得单独保留的老照片；有相机拍摄日期的，文件名以 `YYYYMMDD_` 开头"
+"调色预设｜LUTs/" = "调色 LUT，分 `电影机/`、`胶片模拟/`、`风格调色/`；文件名就是调色软件里显示的预设名，不改名"
+
+[[scope]]
+path = "icloud:Music"
+mode = "check-only"
+note = "整个文件夹设为「保持下载」；整理用 ~/Developer/music-tools"
+
+[[scope]]
+path = "icloud:iCost"
+mode = "other-owner"
+owner = "iCost 应用写入的备份"
+
+[[scope]]
+path = "home:Pictures"
+mode = "check-only"
+children = ["Screenshots", "Photos Library.photoslibrary", "Pictures"]
+note = "照片图库由「照片」应用管；Pictures 是指向 iCloud Pictures 的替身"
+
+[[scope]]
+path = "home:Pictures/Screenshots"
+mode = "managed"
+note = "CleanShot 保存位置；按 YYYY-MM 分月"
+
+[[scope]]
+path = "home:Downloads"
+mode = "inbox"
+
+[[scope]]
+path = "home:Desktop"
+mode = "inbox"
+
+[[scope]]
+path = "icloud:Downloads"
+mode = "inbox"
+
+[[scope]]
+path = "home:Developer"
+mode = "other-owner"
+owner = "git（每个仓库自己管）"
+
+[[scope]]
+path = "home:Outputs"
+mode = "other-owner"
+owner = "生成物（各任务自己的文件夹）"
+
+[[scope]]
+path = "home:Backups"
+mode = "other-owner"
+owner = "设备配置备份脚本"
+
+[naming]
+agents = "icloud:Work"
+status = ["盖章", "已签", "已审核", "待确认", "草稿"]
+
+[[naming.type]]
+word = "合同"
+kind = "合同"
+
+[[naming.type]]
+word = "协议"
+kind = "合同"
+
+[[naming.type]]
+word = "报价单"
+kind = "报价"
+also = ["报价", "费用", "增项"]
+
+[[naming.type]]
+word = "底价单"
+kind = "报价"
+also = ["底价"]
+
+[[naming.type]]
+word = "工程量清单"
+kind = "报价"
+also = ["工程量"]
+
+[[naming.type]]
+word = "验收单"
+kind = "验收"
+also = ["验收"]  # 排在采购前面：采购验收清单是验收的
+
+[[naming.type]]
+word = "验收清单"
+kind = "验收"
+
+[[naming.type]]
+word = "需求文件"
+kind = "方案"
+also = ["采购需求"]  # 排在采购前面：采购需求文件是售前的
+
+[[naming.type]]
+word = "采购单"
+kind = "采购"
+also = ["采购"]
+
+[[naming.type]]
+word = "方案书"
+kind = "方案"
+also = ["方案"]
+
+[[naming.type]]
+word = "进度表"
+kind = "进度"
+
+[[naming.type]]
+word = "施工计划"
+kind = "计划"
+also = ["计划"]
+
+[[naming.type]]
+word = "台账"
+kind = "台账"
+also = ["编码表", "导入模版", "导入模板"]
+
+[[naming.type]]
+word = "巡检表"
+kind = "台账"
+also = ["巡查表", "巡检"]
+
+[[naming.type]]
+word = "图纸"
+kind = "图纸"
+also = ["点位图", "规划图", "位置图"]
+ext = [".dwg", ".dxf"]
+
+[[naming.type]]
+word = "拓扑图"
+kind = "图纸"
+also = ["拓扑"]
+
+[[naming.type]]
+word = "接线图"
+kind = "图纸"
+
+[[naming.type]]
+word = "照片"
+kind = "照片"
+
+[[naming.type]]
+word = "手册"
+kind = "资料"
+
+[[naming.type]]
+word = "说明书"
+kind = "资料"
+
+[[naming.type]]
+word = "单页"
+kind = "资料"
+
+[[naming.type]]
+word = "宣传册"
+kind = "资料"
+
+[[naming.type]]
+word = "展板"
+kind = "资料"
+
+[[naming.type]]
+word = "模板"
+kind = "资料"
+
+[[naming.type]]
+word = "介绍"
+kind = "资料"
+
+[[naming.type]]
+word = "案例"
+kind = "资料"
+
+[[naming.type]]
+word = "技术要求"
+kind = "资料"
+
+[[naming.type]]
+word = "营业执照"
+kind = "证照"
+
+[[naming.type]]
+word = "授权书"
+kind = "证照"
+
+[[naming.type]]
+word = "承诺书"
+kind = "证照"
+
+[[naming.type]]
+word = "证书"
+kind = "证照"
+
+[[naming.type]]
+word = "申请"
+kind = "行政"
+
+[[naming.type]]
+word = "报告"
+kind = "行政"
+
+[[naming.type]]
+word = "通知书"
+kind = "行政"
+
+[[naming.type]]
+word = "培训计划"
+kind = "行政"
+
+[[naming.type]]
+word = "政策"
+kind = "行政"

@@ -545,6 +545,12 @@ def cmd_home(a) -> int:
 # ── 维护 ──────────────────────────────────────────
 
 def pages_at(a) -> legacy.Place | None:
+    if not a.old_pages and not a.cfg["项目库"] and not a.cfg.libraries:
+        work = Path(os.environ.get("TIDY_WORK") or Path.home() / "Library/Mobile Documents/com~apple~CloudDocs/Work")
+        company = work / "中健中科｜ZJZK"
+        pages = company / "00_数智消防项目库"
+        if pages.is_dir() and not pages.is_symlink() and not company.is_symlink():
+            return legacy.place(a.cfg, company, pages)
     return legacy.place(a.cfg, a.old_company, a.old_pages)
 
 

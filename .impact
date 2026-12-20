@@ -17,3 +17,10 @@ vault/vault/cli.py -> vault/completions/_vault | 由 vault --print-completion �
 vault/vault/describe.py -> vault/completions/_vault | 由 vault --print-completion 生成
 vault/vault/cli.py -> vault/README.md#命令
 vault/vault/actions.py -> vault/README.md#什么时候会移走原件
+deck/deck/cli.py -> deck/README.md
+deck/deck/commands.py -> deck/tests/test_commands.py
+tidy/tidy/jobs.py -> tidy/docs/迁移方案.md
+tidy/tidy/legacy.py -> tidy/tests/test_migration.py
+tidy/tidy/layout.py -> tidy/tidy/tidy.toml
+kb/kb/legacy.py -> kb/tests/test_legacy.py
+device/device/daily.py -> device/tests/test_daily.py

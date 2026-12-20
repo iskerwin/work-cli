@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import sqlite3
@@ -298,18 +299,46 @@ def _rank(stem: str) -> tuple:
     return (tuple(int(x) for x in v[1].split(".")) if v else (), d[-1] if d else "")
 
 
+def moves():
+    """按时间合并旧数据库、tidy 和 project 独立记录，只取实际执行的移动。"""
+    base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    db = base / "tidy/state.db"
+    if db.is_file():
+        try:
+            with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=1)) as con:
+                yield from con.execute("SELECT src, dst FROM journal ORDER BY id").fetchall()
+        except sqlite3.Error:
+            pass
+    events = []
+    roots = [Path(os.environ.get("TIDY_STATE") or base / "tidy-cli"),
+             Path(os.environ.get("PROJECT_STATE") or Path.home() / ".local/state/project")]
+    for root in roots:
+        for file in (root / "history").glob("*/op.json"):
+            try:
+                op = json.loads(file.read_text(encoding="utf-8"))
+                if op["status"] not in ("完成", "部分完成", "已撤销", "中断", "部分撤销"):
+                    continue
+                steps = [s for s in op["steps"] if s["kind"] == "move"]
+                if root == roots[1] and op["status"] != "完成":
+                    continue
+                for step in steps:
+                    if root == roots[1] or step.get("state") in ("完成", "已撤销"):
+                        events.append((op["time"], step["source"], step["path"]))
+                for step in reversed(steps):
+                    if step.get("state") == "已撤销":
+                        src, dst = step["back"]
+                        events.append((step["back_at"], src, dst))
+            except (ValueError, OSError, TypeError, AttributeError, KeyError):
+                continue
+    for _, src, dst in sorted((e for e in events if all(isinstance(v, str) and v for v in e)), key=lambda e: e[0]):
+        if Path(src).is_absolute() and Path(dst).is_absolute():
+            yield src, dst
+
+
 def followed(path: Path) -> Path | None:
-    """desk 的 tidy、project 改名或移动后的新位置：只读它们的改名记录，没有或格式变了就当不知道。"""
-    db = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "tidy/state.db"
-    if not db.is_file():
-        return None
-    try:
-        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=1)) as con:
-            rows = con.execute("SELECT src, dst FROM journal ORDER BY id").fetchall()
-    except sqlite3.Error:
-        return None
+    """只读历史，缺少工具或记录时仍可按文件名找接替版本。"""
     start = p = str(path.resolve())
-    for src, dst in rows:
+    for src, dst in moves():
         s = str(Path(src).resolve())
         if p == s or p.startswith(s + "/"):
             p = str(Path(dst).resolve()) + p[len(s):]

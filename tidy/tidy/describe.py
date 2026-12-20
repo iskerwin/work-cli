@@ -6,23 +6,30 @@ import json
 import re
 from pathlib import Path
 
+JOBS = {
+    "com.iskerwin.tidy-daily": "每天整理文件名、提醒安装照片、刷新知识库",
+    "com.iskerwin.tidy-weekly": "每周生成归位建议、核对目录和检查备份",
+}
+
 TASKS = [
+    ("核对目录和说明表格", "tidy check", ["目录结构", "核对目录"], "按提示核对目录和 AGENTS.md"),
+    ("检查备份、磁盘空间和待定问题", "tidy health", ["备份", "体检"], "查看各目录大小和剩余空间"),
     ("整理散落的文件：下载、桌面归位，截图按月归档", "tidy sort", ["下载", "整理下载", "整理下载文件夹", "桌面", "Downloads", "Desktop", "散落", "归位", "重复文件", "安装包", "截图", "清理"],
      "先列方案再问；tidy sort --only <编号> 只做其中几项，拿不准的在 tidy ask"),
     ("按命名规则重命名文件，旧版移到 旧版本/", "tidy rename", ["文件名", "命名", "改名", "重命名文件", "批量改名", "旧版本"], "撤销：tidy undo <编号>"),
     ("按名称查找文件", "tidy find <词…>", ["找文件", "搜索", "打开", "定位", "find", "Work"], "--open 打开，--reveal 在访达中定位；搜正文用 kb find"),
     ("按内容查找重复文件", "tidy dupes", ["重复", "查重", "重复文件", "相同文件", "硬链接", "占空间"], "收走多余的一份：tidy dupes --quarantine <文件>"),
     ("将指定文件归档到指定目录", "tidy archive <文件> --to <目录>", ["归档", "移动文件", "存到项目", "新版本"], "撤销：tidy undo <编号>"),
-    ("处理整理时待定的问题", "tidy ask", ["待定", "归到哪里", "问题"], "回答：tidy ask <编号> <选择>"),
+    ("处理整理时待定的问题", "tidy ask", ["待办", "待定", "归到哪里", "问题"], "回答：tidy ask <编号> <选择>"),
     ("固定文件的名字或位置，整理时跳过", "tidy keep <文件>", ["固定", "忽略", "不要改名", "不要移动"], "取消：tidy keep <文件> --remove"),
-    ("撤销一次文件整理", "tidy undo <编号>", ["撤销", "撤销整理", "回退", "恢复", "undo"], "编号见 tidy history"),
+    ("撤销一次文件整理", "tidy undo <编号>", ["撤销刚才的操作", "撤销", "撤销整理", "回退", "恢复", "undo"], "编号见 tidy history"),
 ]
 # 这些旧写法不在独立版里：提示新的命令，不代为运行。can 用 moved 认出还在用旧写法的地方
 GONE = {
     "projects": "project", "projects audit": "project check", "projects plan": "project progress new",
     "devices": "device", "devices read": "device scan", "devices batch": "device batch --from photos", "devices export": "device batch --from ledger",
     "doc": "doc", "kb": "kb", "kb run": "kb refresh", "vault": "vault", "vault ls": "vault list", "deliver": "project deliver", "harvest": "deck harvest",
-    "inbox": "desk inbox", "status": "tidy", "check": "desk check", "health": "desk health", "models": "desk models",
+    "inbox": "tidy ask", "status": "tidy",
 }
 MOVED = {"tidy format": "tidy rename", **{f"tidy {old}": new for old, new in GONE.items()}}
 # (最多会改什么, 能不能用 tidy undo 撤销)：move 移动或改名，rewrite 只改 tidy 自己的记录；没写的只读
@@ -43,7 +50,9 @@ def tasks() -> list[dict]:
     source = "~/" + str(here.relative_to(Path.home())) if here.is_relative_to(Path.home()) else str(here)
     lines = here.read_text(encoding="utf-8").splitlines()
     return [{"group": "文件整理", "task": t, "how": "run", "run": run, "keywords": k, "then": then,
-             "source": f"{source}:{next(n for n, x in enumerate(lines, 1) if json.dumps(run, ensure_ascii=False) in x)}"} for t, run, k, then in TASKS]
+             "source": f"{source}:{next(n for n, x in enumerate(lines, 1) if json.dumps(run, ensure_ascii=False) in x)}"} for t, run, k, then in TASKS] + [
+        {"group": "自动运行", "task": title, "how": "auto", "job": job,
+         "source": f"{source}:{next(n for n, x in enumerate(lines, 1) if job in x)}"} for job, title in JOBS.items()]
 
 
 def subs(top: argparse.ArgumentParser) -> argparse._SubParsersAction:

@@ -240,8 +240,9 @@ def test_weekly_only_suggests(home, box, tidy, base):
 
 def test_daily_needs_ownership(home, put, tidy, base):
     f = put(home / "Work/甲｜A/资料/a b.pdf")
+    put(home / ".config/tidy-cli/config.toml", '[jobs]\nowner = "off"\n')
     tidy("daily")
-    assert "desk" in tidy("daily", "-y", code=2) and f.exists()
+    assert "停用" in tidy("daily", "-y", code=2) and f.exists()
     put(home / ".config/tidy-cli/config.toml", '[jobs]\nowner = "tidy"\n')
     tidy("daily", "-y")
     assert not f.exists()

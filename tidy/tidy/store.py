@@ -1,6 +1,6 @@
 """tidy 自己的记录（SQLite，在状态目录里）：方案、待定问题、固定和忽略、归位决定、确认过的规则、上次清点。
 
-和 desk 的 state.db 是两份，互不读写；只有一处例外：只读 desk 的改名记录，免得把它改的名字当成你手动改的。"""
+只读旧数据库，用于导入待办和辨认手动改名。"""
 from __future__ import annotations
 
 import json

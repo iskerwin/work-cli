@@ -368,6 +368,9 @@ def run_json(a) -> int:
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     try:
+        if argv == ['daily']:
+            from .daily import run
+            return run()
         if argv[:1] == ['_tui']:
             from . import tui
 

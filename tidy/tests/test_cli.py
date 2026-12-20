@@ -153,6 +153,9 @@ def test_describe(run):
         assert re.split(r" [<\[]", c["usage"])[0] == c["path"] and c["desc"] and all(o["desc"] for o in c["options"])
     for t in tasks:
         n = int(t["source"].rsplit(":", 1)[1])
+        if t["how"] == "auto":
+            assert t["job"] in describe.JOBS
+            continue
         assert t["run"] in (ROOT / "tidy/describe.py").read_text().splitlines()[n - 1] and t["how"] == "run"
         x = c["examples"]
         assert x and c["effect"] and all((e == c["path"] or e.startswith(c["path"] + " ")) and "<" not in e and e in c["help"] for e in x)
@@ -161,7 +164,7 @@ def test_describe(run):
             assert c["path"] in ("tidy", f"tidy {a.command}")
     marks = {c["path"]: (c["effect"], c["undo"]) for c in tree_["commands"]}
     assert marks["tidy sort"] == ("move", True) and marks["tidy keep"] == marks["tidy rules"] == ("rewrite", False)
-    assert {k for k, v in marks.items() if v[0] == "read"} == {"tidy", "tidy find", "tidy history"}
+    assert {k for k, v in marks.items() if v[0] == "read"} == {"tidy", "tidy find", "tidy history", "tidy models", "tidy check", "tidy health"}
     out = run("--help").stdout
     assert "--describe" in out and all(v in out for v in cli.COMMANDS.values())
     for title, names in cli.GROUPS:

@@ -1,0 +1,25 @@
+[project]
+name = "deck"
+version = "0.1.0"
+description = "做 PPT、收进 Work、构建课件"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "shtab>=1.7",
+]
+
+[project.scripts]
+deck = "deck.commands:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["uv_build>=0.8,<1"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

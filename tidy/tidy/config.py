@@ -67,7 +67,7 @@ class Config:
     places: dict[str, Path]
     status: tuple[str, ...]
     suggest: tuple[Suggest, ...]
-    owner: str = "desk"  # 定时任务由谁做：desk（默认）| tidy
+    owner: str = "tidy"
     ollama: str = ""
     missing: dict[str, Path] = field(default_factory=dict)  # 写了但现在不在的范围
 
@@ -168,9 +168,9 @@ def load() -> Config:
     places = {k: resolve(v) for k, v in (base["places"] | mine.get("places", {})).items()}
     suggest = tuple(Suggest(s["scope"], s["to"], tuple(s.get("words", ())), tuple(e.lower() for e in s.get("ext", ())))
                     for s in [*mine.get("suggest", []), *base["suggest"]])
-    owner = mine.get("jobs", {}).get("owner", "desk")
-    if owner not in ("desk", "tidy"):
-        raise TidyError("配置 jobs.owner 要是 desk 或 tidy")
+    owner = mine.get("jobs", {}).get("owner", "tidy")
+    if owner not in ("desk", "off", "tidy"):
+        raise TidyError("配置 jobs.owner 要是 off 或 tidy")
     return Config(scopes, {k: paths.real_dir(p) or p for k, p in places.items()},
                   tuple((base["naming"] | mine.get("naming", {}))["status"]), suggest, owner,
                   str(mine.get("ollama", {}).get("model", "")), missing)

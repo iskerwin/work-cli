@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -23,10 +24,13 @@ COMMANDS = {
     "dupes": "按内容查找重复文件（只看不动）",
     "keep": "固定文件的名字或位置",
     "rules": "查看或删除学到的归位规则",
+    "check": "核对目录和 AGENTS.md 的表格",
+    "health": "查看备份、磁盘空间和待定问题",
+    "models": "列出归位建议可用的模型渠道",
     "history": "查看操作记录",
     "undo": "撤销一次操作",
 }
-GROUPS = [("整理归档", ["sort", "rename", "archive", "ask"]), ("查找与查重", ["find", "dupes"]), ("规则设置", ["keep", "rules"]), ("操作记录", ["history", "undo"])]
+GROUPS = [("整理归档", ["sort", "rename", "archive", "ask"]), ("查找与查重", ["find", "dupes"]), ("规则设置", ["keep", "rules"]), ("检查与记录", ["check", "health", "models", "history", "undo"])]
 # -h 和 --describe-commands 共用
 EXAMPLES = {
     "": ["tidy", "tidy sort -n", "tidy find 验收单"],
@@ -38,6 +42,9 @@ EXAMPLES = {
     "dupes": ["tidy dupes ~/Downloads", "tidy dupes --quarantine ~/Downloads/报价单副本.xlsx -n"],
     "keep": ["tidy keep", "tidy keep ~/Documents/资料/合同.docx --mode name", "tidy keep ~/Documents/资料/合同.docx --remove -n"],
     "rules": ["tidy rules", "tidy rules --remove 2 -n"],
+    "check": ["tidy check"],
+    "health": ["tidy health"],
+    "models": ["tidy models"],
     "history": ["tidy history", "tidy history --json"],
     "undo": ["tidy undo", "tidy undo 20261219-101500 -n"],
 }
@@ -382,6 +389,22 @@ def choices(cfg: Config, q: store.Ask) -> list[str]:
 
 
 def cmd_ask(a) -> int:
+    if a.import_legacy:
+        from . import legacy
+        if a.id or a.to or a.choice:
+            raise TidyError("导入和回答问题请分开运行")
+        result = legacy.migrate()
+        if not a.json:
+            out(str(result))
+        if result.get("已导入"):
+            if a.json:
+                dump(result)
+            return 0
+        if not agree(a, "导入旧待办和归位决定？"):
+            return refuse(a, result)
+        result = legacy.migrate(True)
+        dump(result) if a.json else out(str(result))
+        return 0
     cfg = config.load()
     asks = open_asks(cfg)
     if a.id is None:
@@ -596,6 +619,15 @@ def cmd_rules(a) -> int:
 # ── 记录 ──────────────────────────────────────────
 
 def cmd_history(a) -> int:
+    if a.legacy:
+        from . import legacy
+        records = legacy.history(a.id)
+        if a.json:
+            dump(records)
+        else:
+            for r in records:
+                out("{编号}  {时间}  {类别}  {状态}".format(**r))
+        return 0
     if a.id:
         op = journal.find(a.id)
         bad = journal.conflicts(op)
@@ -621,6 +653,20 @@ def cmd_history(a) -> int:
 
 
 def cmd_undo(a) -> int:
+    if a.legacy:
+        from . import legacy
+        if not a.id:
+            return cmd_history(a)
+        items = legacy.plan(a.id)
+        data = {"旧编号": a.id, "改动": [row(i) for i in items]}
+        if not a.json:
+            for i in items:
+                out(f"{i.src} → {i.dst}")
+        if not agree(a, "退回旧操作（旧移动记录没有内容指纹，请先核实文件）？"):
+            return refuse(a, data)
+        result = legacy.undo(a.id, items)
+        dump(result) if a.json else out(str(result))
+        return int(bool(result["失败"]))
     if not a.id:
         ops = [o for o in journal.operations() if journal.undoable(o)][:20]
         if a.json:
@@ -661,11 +707,41 @@ def cmd_undo(a) -> int:
 
 # ── 定时任务和内部用的 ────────────────────────────
 
+def cmd_models(a):
+    dump(ai.MODELS) if a.json else out("\n".join(f"{k}  {v}" for k, v in ai.MODELS.items()))
+    return 0
+
+
+def cmd_check(a):
+    from dataclasses import asdict
+    from . import layout
+
+    spec = layout.load()
+    findings = layout.check_tree(spec) + layout.check_agents(spec)[0]
+    if a.json:
+        dump([asdict(f) for f in findings])
+    else:
+        for f in findings:
+            out(f"{f.where}  {f.text}")
+        out(f"检查了 {len(spec.scopes)} 个目录")
+    return int(any(f.level == "error" for f in findings))
+
+
+def cmd_health(a):
+    from dataclasses import asdict
+    from . import health
+
+    h = health.measure(len(open_asks(config.load())))
+    line, details = health.report(h, health.load_last())
+    dump(asdict(h)) if a.json else out("\n".join([line, *details]))
+    return 0
+
+
 def cmd_daily(a) -> int:
-    """每天：看名字。只有配置写明定时任务归 tidy、又加了 -y 才会改。"""
+    """按配置执行每日命名检查。"""
     cfg = config.load()
     if a.yes and cfg.owner != "tidy":
-        raise TidyError("定时任务现在由 desk 执行，这里不改文件，免得两边都跑；切换后在配置里写 [jobs] owner = \"tidy\"")
+        raise TidyError("定时改名已停用，启用请在配置里写 [jobs] owner = 'tidy'")
     return cmd_rename(argparse.Namespace(root=None, scope=None, yes=a.yes, dry_run=not a.yes, json=a.json))
 
 
@@ -678,7 +754,7 @@ def cmd_weekly(a) -> int:
     n = {k: sum(r.kind == k for r in rows) for k in (filing.MOVE, filing.CLEAN)}
     text = f"归位建议 {n[filing.MOVE]}，清理建议 {n[filing.CLEAN]}，待定 {len(asks)}"
     dump({"范围": where(scopes), "归位": n[filing.MOVE], "清理": n[filing.CLEAN], "待定": len(asks), "已执行": False}) if a.json else out(text + "。查看：tidy sort -n、tidy ask")
-    if cfg.owner == "tidy" and not tty() and (rows or asks):
+    if cfg.owner == "tidy" and os.environ.get("TIDY_SCHEDULED") and (rows or asks):
         external.notify(text)
     return 0
 
@@ -804,6 +880,7 @@ def parser() -> Parser:
     c.add_argument("--new-version", action="store_true", help="已有同名文件时作为新版本（已有的收进 旧版本/）")
     c.add_argument("--cross", action="store_true", help="允许换公司、换项目或换范围（默认拒绝）")
     c = cmd("ask", write)
+    c.add_argument("--import-legacy", action="store_true", help="导入旧待办和归位决定（不移动文件）")
     c.add_argument("id", metavar="编号", type=int, nargs="?", help="待定问题的编号（不写则列出全部）")
     words(c.add_argument("choice", metavar="选择", nargs="?", choices=list(CHOICE), help="选择处理方式"), CHOICE)
     c.add_argument("--to", metavar="目录", help="指定目标目录（需已存在）")
@@ -828,12 +905,17 @@ def parser() -> Parser:
     c.add_argument("--remove", action="store_true", help="取消固定（不动文件）")
     c = cmd("rules", write)
     c.add_argument("--remove", metavar="编号", type=int, help="删除一条规则（不动文件，不能撤销）")
+    cmd("health")
+    cmd("models")
+    cmd("check")
     c = cmd("history")
+    c.add_argument("--legacy", action="store_true", help="查看旧操作记录")
     c.add_argument("id", metavar="编号", nargs="?", help="操作编号（不写则列出最近的）")
     c = cmd("undo", write, more="之后又改过的文件、里面有新增或改动的目录、原位置被占的不退回，其余照退。处理好后可以再撤销一次。")
     c.add_argument("id", metavar="编号", nargs="?", help="操作编号（不写则列出可以撤销的）")
-    cmd("daily", write)
-    cmd("weekly")
+    c.add_argument("--legacy", action="store_true", help="退回旧操作（保留原日志和空目录）")
+    for job in (cmd("daily", write), cmd("weekly")):
+        job.add_argument("--scheduled", action="store_true", help="运行配套定时检查")
     c = cmd("preview")
     c.add_argument("src", metavar="文件")
     c.add_argument("dst", metavar="目标", nargs="?", default="")
@@ -866,6 +948,11 @@ def main(argv: list[str] | None = None) -> int:
             command, why = next_step(s)
             dump(s | {"下一步": {"命令": command, "说明": why}}) if a.json else out("\n".join(home_lines(s)))
             return 0
+        if getattr(a, "scheduled", False):
+            if a.dry_run:
+                raise TidyError("预览请用 tidy daily -n")
+            from . import jobs
+            return jobs.run(a.command, a.yes)
         return a.run(a)
     except BrokenPipeError:
         sys.stderr.close()

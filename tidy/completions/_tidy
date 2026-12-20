@@ -46,9 +46,9 @@ _tidy() {
     found=( keep rules )
     labels=( 'keep     -- 固定文件的名字或位置' 'rules    -- 查看或删除学到的归位规则' )
     compadd -V '规则设置' -X '规则设置' -l -d labels -a found && ret=0
-    found=( history undo )
-    labels=( 'history  -- 查看操作记录' 'undo     -- 撤销一次操作' )
-    compadd -V '操作记录' -X '操作记录' -l -d labels -a found && ret=0
+    found=( check health models history undo )
+    labels=( 'check    -- 核对目录和 AGENTS.md 的表格' 'health   -- 查看备份、磁盘空间和待定问题' 'models   -- 列出归位建议可用的模型渠道' 'history  -- 查看操作记录' 'undo     -- 撤销一次操作' )
+    compadd -V '检查与记录' -X '检查与记录' -l -d labels -a found && ret=0
     return ret
   fi
   [[ $state == rest ]] || return ret
@@ -95,6 +95,7 @@ _tidy() {
       '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
       '(-y --yes)-y[跳过确认，直接执行]' \
       '(-y --yes)--yes[跳过确认，直接执行]' \
+      '(--import-legacy)--import-legacy[导入旧待办和归位决定（不移动文件）]' \
       '::编号: ' \
       '::选择:((place\:"放到建议的位置" version\:"作为新版本（已有的收进 旧版本/）" keep\:"保持原样，以后不再问" clean\:"移到隔离区（可撤销）" rename\:"按命名规则改名" accept\:"采用这条规则"))' \
       '(--to)--to[指定目标目录（需已存在）]:目录:_files -/' \
@@ -138,9 +139,19 @@ _tidy() {
       '(-y --yes)-y[跳过确认，直接执行]' \
       '(-y --yes)--yes[跳过确认，直接执行]' \
       '(--remove)--remove[删除一条规则（不动文件，不能撤销）]:编号: ' ;;
+    health) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--json)--json[输出 JSON]' ;;
+    models) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--json)--json[输出 JSON]' ;;
+    check) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--json)--json[输出 JSON]' ;;
     history) _arguments -s '(-h --help)-h[显示用法]' \
       '(-h --help)--help[显示用法]' \
       '(--json)--json[输出 JSON]' \
+      '(--legacy)--legacy[查看旧操作记录]' \
       '::编号: ' ;;
     undo) _arguments -s '(-h --help)-h[显示用法]' \
       '(-h --help)--help[显示用法]' \
@@ -149,7 +160,8 @@ _tidy() {
       '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
       '(-y --yes)-y[跳过确认，直接执行]' \
       '(-y --yes)--yes[跳过确认，直接执行]' \
-      '::编号: ' ;;
+      '::编号: ' \
+      '(--legacy)--legacy[退回旧操作（保留原日志和空目录）]' ;;
   esac
 }
 

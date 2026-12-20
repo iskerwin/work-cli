@@ -19,6 +19,9 @@ uv run tidy sort -n    # 第一次用先看看有什么要归位
 | `tidy sort` | 整理下载、桌面和根目录散落的文件。`--only 编号` 只做其中几项，`--new` 重新分析，`--full` 看全部文件，`--quarantine` 连清理建议一起做 |
 | `tidy rename` | 按命名规则改名，旧版收进 `旧版本/`。`--root work=…`、`documents=…`、`custom=…` 指定目录 |
 | `tidy archive <文件> --to <目录>` | 把一个指明的文件移到已有目录。`--new-version` 让它成为新版本 |
+| `tidy health` | 查看磁盘、备份和散落文件，和上次每周体检比较 |
+| `tidy check` | 核对目录和 AGENTS.md 表格，不改文件 |
+| `tidy models` | 查看可指定的模型渠道，发送前另行确认 |
 | `tidy ask` | 回答待定问题：`tidy ask 3 place`、`tidy ask 3 keep`、`tidy ask 3 --to 目录` |
 | `tidy find 词…` | 按名字找文件。`--type 表格`、`--since 7d`、`--open`、`--reveal`、`--index 编号` |
 | `tidy dupes` | 按内容查重，只看不动。`--quarantine 文件` 收走指明的一份 |
@@ -85,7 +88,7 @@ path = "icloud:Work"
 path = "home:素材"
 
 [jobs]
-owner = "desk"      # 定时任务由谁做；切换后写 tidy
+owner = "tidy"      # 默认启用，off 停用定时任务
 
 [ollama]
 model = "qwen3:8b"

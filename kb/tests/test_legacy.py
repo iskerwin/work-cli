@@ -1,5 +1,4 @@
 """数智消防项目库的旧功能：从 desk 的 tests/kb 移植，另加保护手写内容和撤销。"""
-import os
 import sqlite3
 from pathlib import Path
 
@@ -271,19 +270,21 @@ def test_secret_in_names_stays_out_of_pages_and_output(place, old, run, home, ba
     assert not any(b"SIMULATION2026" in p.read_bytes() for p in (home / "state").rglob("*") if p.is_file())
 
 
-def test_same_pages_as_desk(place):
-    """和装着的旧实现逐字比较（只去掉末尾的校验行）。"""
-    import subprocess
+def test_follow_moves_and_undo(tmp_path, monkeypatch):
+    import json
 
-    desk = Path(os.environ.get("KB_DESK_REPO") or Path(__file__).parents[3] / "desk")
-    if not (desk / "desk/kb/generate.py").is_file():
-        pytest.skip("没有 desk 仓库")
-    code = "import sys,pathlib;from desk.kb import generate as g;a=[pathlib.Path(x) for x in sys.argv[1:]];print(g.index(*a)+'\\x1f'+g.prices(*a),end='')"
-    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"} | {"HOME": str(Path.home()), "UV_CACHE_DIR": os.environ.get("UV_CACHE_DIR", ""), "PYTHONDONTWRITEBYTECODE": "1"}
-    python = desk / ".venv/bin/python"
-    if not python.exists():
-        pytest.skip("desk 没有环境")
-    done = subprocess.run([str(python), "-c", code, *map(str, place)], cwd=desk, env=env, capture_output=True, text=True, check=False)
-    assert done.returncode == 0, done.stderr
-    ours = legacy.index(*place) + "\x1f" + legacy.prices(*place)
-    assert ours.replace(f"`{place[0].name}/`", "X") == done.stdout.replace("`中健中科｜ZJZK/`", "X")
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setenv("TIDY_STATE", str(tmp_path / "tidy-cli"))
+    monkeypatch.setenv("PROJECT_STATE", str(tmp_path / "project"))
+    f = tmp_path / "tidy-cli/history/1/op.json"
+    f.parent.mkdir(parents=True)
+    a, b = str(tmp_path / "a"), str(tmp_path / "b")
+    step = dict(kind="move", source=a, path=b, state="完成")
+    op = dict(time="01", status="完成", steps=[step])
+    f.write_text(json.dumps(op))
+    assert legacy.followed(Path(a) / "x") == Path(b) / "x"
+    step.update(state="已撤销", back_at="02", back=[b, a])
+    op.update(status="已撤销")
+    f.write_text(json.dumps(op))
+    assert legacy.followed(Path(a)) is None
+    assert legacy.followed(Path(b)) == Path(a)
