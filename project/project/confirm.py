@@ -25,11 +25,8 @@ def agree(a, question: str, terminal: bool) -> bool:
         if not quiet:
             print(NO_TERMINAL, file=sys.stderr, flush=True)
         return False
-    try:
-        answer = input(f"{question.rstrip('？?')}？[y/N]：").strip().lower()
-    except EOFError:
-        answer = ""
-    if answer in YES:
+    # ^C 和 ^D 不在这里接：交给各工具的 main，退出码 130
+    if input(f"{question.rstrip('？?')}？[y/N]：").strip().lower() in YES:
         return True
     print(DECLINED, file=sys.stderr, flush=True)
     return False

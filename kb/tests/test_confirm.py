@@ -31,14 +31,11 @@ def test_codes_are_the_shared_ones():
     ({}, True, "Yes", True, None, ""),
     ({}, True, "n", False, 3, confirm.DECLINED),
     ({}, True, "", False, 3, confirm.DECLINED),
-    ({}, True, EOFError, False, 3, confirm.DECLINED),
 ])
 def test_one_question_and_one_exit_code(monkeypatch, capsys, kw, terminal, said, go, code, shown):
     def answer(prompt=""):
         assert said is not None, "这里不该提问"
         assert prompt.endswith("？[y/N]：")
-        if said is EOFError:
-            raise EOFError
         return said
     monkeypatch.setattr(builtins, "input", answer)
     a = args(**kw)
@@ -47,6 +44,14 @@ def test_one_question_and_one_exit_code(monkeypatch, capsys, kw, terminal, said,
         assert confirm.stopped(a) == code
     out = "".join(capsys.readouterr())
     assert (shown in out) if shown else ("没有执行" not in out and "仅预览" not in out)
+
+
+@pytest.mark.parametrize("stop", [KeyboardInterrupt, EOFError])
+def test_interrupt_is_left_to_main(monkeypatch, stop):
+    """^C、^D 不算回答了不执行：交给 main 退出 130。"""
+    monkeypatch.setattr(builtins, "input", lambda prompt="": (_ for _ in ()).throw(stop))
+    with pytest.raises(stop):
+        confirm.agree(args(), "执行以上改动？", True)
 
 
 def test_preview_reports_what_waits():

@@ -911,8 +911,8 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(e, file=sys.stderr)
         return 1
-    except KeyboardInterrupt:
-        print("\n没执行", file=sys.stderr)
+    except (KeyboardInterrupt, EOFError):
+        print("\n已取消", file=sys.stderr)
         return 130
 
 

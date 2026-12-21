@@ -29,6 +29,6 @@ def main():
     else:
         try:
             return cli.main(args)
-        except KeyboardInterrupt:
+        except (KeyboardInterrupt, EOFError):
             print("\n已取消", file=sys.stderr)
             return confirm.CANCELLED
