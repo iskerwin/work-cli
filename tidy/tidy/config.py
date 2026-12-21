@@ -170,7 +170,7 @@ def load() -> Config:
                     for s in [*mine.get("suggest", []), *base["suggest"]])
     owner = mine.get("jobs", {}).get("owner", "tidy")
     if owner not in ("desk", "off", "tidy"):
-        raise TidyError("配置 jobs.owner 要是 off 或 tidy")
+        raise TidyError("配置 jobs.owner 要是 tidy 或 off（旧配置里的 desk 等同 off）")
     return Config(scopes, {k: paths.real_dir(p) or p for k, p in places.items()},
                   tuple((base["naming"] | mine.get("naming", {}))["status"]), suggest, owner,
                   str(mine.get("ollama", {}).get("model", "")), missing)

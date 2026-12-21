@@ -95,9 +95,6 @@ def cmd_harvest(a: argparse.Namespace) -> int:
         print("deck harvest：用 --project 指定版别：\n  " + "\n  ".join(labels), file=sys.stderr)
         return 2
     edition = found[0]
-    if not a.to:
-        print("deck harvest：用 --to 指定成品放的文件夹，例如 …/05_宣传推广/安防", file=sys.stderr)
-        return 2
     dest = Path(a.to).expanduser().resolve()
     company = harvest.company_of(dest)
     if company is None:

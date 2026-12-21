@@ -85,3 +85,4 @@ reimb/reimb/book.py -> reimb/tests/test_manual.py | 空表、样例清除和手�
 reimb/reimb/home.py -> reimb/tests/test_manual.py | 访达移动和状态目录
 reimb/reimb/cli.py -> reimb/tests/test_manual.py | 默认制表和定额分配
 reimb/reimb/invoice.py -> reimb/tests/test_manual.py | 发票命名
+deck/deck/cli.py -> deck/tests/test_cli.py | 复制文稿、撤销和构建的检查
