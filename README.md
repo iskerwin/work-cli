@@ -46,4 +46,4 @@ net-with-proxy uv sync --frozen
 uv run --frozen pytest -q
 ```
 
-在对应的工具目录运行测试。CI 按变更目录选择工具，修改根目录配置会跑全部。依赖本机 Vision 的用例列在各自的 tests/vision-local.txt，需在 Mac 上运行。旧迁移文档中的分仓登记步骤仅供回溯。原提交通过 Git subtree 保留，可用 `git log --full-history --no-merges -- doc/cli.py doc/doc/cli.py` 追溯文件。
+在对应的工具目录运行测试。CI 按变更目录选择工具，修改根目录配置或 `tools/` 会跑全部。CI 另在 Linux 上检查 `usage.py` 副本，并用根目录的 `ruff.toml` 查未定义和未使用的名字，提交前可运行 `ruff check`。依赖本机 Vision 的用例列在各自的 tests/vision-local.txt，需在 Mac 上运行。旧迁移文档中的分仓登记步骤仅供回溯。原提交通过 Git subtree 保留，可用 `git log --full-history --no-merges -- doc/cli.py doc/doc/cli.py` 追溯文件。
