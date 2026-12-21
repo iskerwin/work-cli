@@ -20,8 +20,9 @@ jobs:
           test "${#tools[@]}" -gt 0
           diff -u <(printf '%s\n' "${tools[@]}" | sort) <(printf '%s\n' */pyproject.toml | cut -d/ -f1 | sort)
           if [[ -n "$BASE" ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            git diff --name-only "$BASE" HEAD > "$RUNNER_TEMP/changes"
-            if ! grep -qE '^[^/]+$|^\.github/' "$RUNNER_TEMP/changes"; then
+            # quotepath=off keeps Chinese paths unquoted, so their first part is still the tool name
+            git -c core.quotepath=off diff --name-only "$BASE" HEAD > "$RUNNER_TEMP/changes"
+            if ! grep -qE '^[^/]+$|^\.github/|^tools/' "$RUNNER_TEMP/changes"; then
               mapfile -t tools < <(cut -d/ -f1 "$RUNNER_TEMP/changes" | grep -Fx -f tools.list | sort -u)
             fi
           fi
@@ -34,6 +35,15 @@ jobs:
           while read -r tool; do
             [[ "$tool" == reimb ]] || diff -u "$RUNNER_TEMP/ui" "$tool/$tool/ui-fallback.zsh"
           done < tools.list
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - name: Check usage.py copies
+        run: uv run --no-project tools/sync_usage.py --check
+      - name: Check undefined and unused names
+        run: uvx ruff@0.16.9 check --output-format github .
   test:
     needs: plan
     if: needs.plan.outputs.tools != '[]'
