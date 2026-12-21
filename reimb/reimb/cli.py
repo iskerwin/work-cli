@@ -12,10 +12,11 @@ import subprocess
 import sys
 from contextlib import nullcontext
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 
-from . import inspectors, claims, config, cover, daily, store, ui, work
-from .base import CLAIM, KINDS, QUOTA, Stop, last_month, now, tilde, yuan
+from . import book, manual, review, inspectors, claims, config, cover, daily, store, ui, work
+from .base import month_of, today, CLAIM, KINDS, QUOTA, Stop, last_month, now, tilde, yuan
 from .claims import Answers, Work
 from .home import HANDED, MONTH, NOT_YET, PAID_STATE, STATE_NAME, State, describe, load, ref
 from .work import key
@@ -29,7 +30,10 @@ ONLY = {"定额": (QUOTA,), "费用": (CLAIM,)}
 def confirmed(a: argparse.Namespace, what: str, more: str = "") -> str:
     """y to go ahead, empty not to, or what else the user typed when `more` is offered."""
     if a.dry_run:
-        print("（只看，没执行）")
+        if getattr(a, "cmd", None) == "import":
+            print("仅预览，未导入" if a.import_blocked else "仅预览，未导入。确认范围无误后，去掉 -n 或 --dry-run 再运行")
+        else:
+            print("（只看，没执行）")
         return ""
     if a.yes:
         return "y"
@@ -58,12 +62,25 @@ def write(a: argparse.Namespace, what: str, plan, ans: Answers | None = None, mo
         if not a.dry_run and (said := store.recover(home)):
             print(said)
         base = load(cfg, recover(home) if recover else None)
+        sync_files = False
+        if not config.LEGACY and not recover:
+            saved = store.read(home)
+            # mtime is only a cache hint (notably after extracting ZIP members).
+            sync_files = any(saved["invoices"].get(i, {}).get("use") != v["use"] or
+                             [f["path"] for f in saved["invoices"][i]["files"]] != [f["path"] for f in v["files"]]
+                             for i, v in base.invoices.items())
+            sync_files |= a.cmd == "check" and base.claims != saved["claims"]
         if base.blocked:
             raise Stop(base.blocked)
         while True:
             st = State(cfg, home, copy.deepcopy(base.rec), base.reader, list(base.problems))
             w = Work(st, store.Txn(home, " ".join(["reimb", *sys.argv[1:]]) or what), ans)
             plan(w)
+            init = a.cmd == "collect" and bool(st.invoices) and not config.LEGACY and not (home / config.READY).exists()
+            if init:
+                w.lines.append("建立可分配和待提交目录")
+            if sync_files:
+                w.lines.append("同步访达中的文件变动")
             st.settle(w.txn)
             a.data = {"步骤": list(w.lines), "异常": list(w.warn),
                       "待配": {m: items for m in st.claims if (items := inspectors.choices(st, m))}}
@@ -73,13 +90,14 @@ def write(a: argparse.Namespace, what: str, plan, ans: Answers | None = None, mo
                 print(line)
             for line in w.warn:
                 print(f"! {line}")
-            if not w.txn.steps and st.rec == base.rec and not (recover or base.restored):
+            if not w.txn.steps and st.rec == base.rec and not (recover or base.restored or sync_files or init):
                 print("没有要改的")
                 if not a.dry_run:
                     base.reader.save()
-                    say_next(load(cfg), [])
+                    if a.cmd not in ("check", "sort"):
+                        say_next(load(cfg), [])
                 return int(strict and bool(w.warn))
-            go = confirmed(a, what, more)
+            go = confirmed(a, f"确认只导入 {w.cutoff} 起的明细" if w.cutoff else what, "" if w.cutoff else more)
             if not go:
                 return 0
             if go == "y":
@@ -89,11 +107,23 @@ def write(a: argparse.Namespace, what: str, plan, ans: Answers | None = None, mo
             except Stop as e:
                 print(e)
             print()
+        if not config.LEGACY:
+            for folder in (config.READY, "待分配", config.OPEN, "模板"):
+                (home / folder).mkdir(exist_ok=True)
         w.txn.commit(st.rec)
         a.executed = True
         st.reader.save()
+    if getattr(a, "cmd", None) == "import":
+        print(f"✓ 已导入 {a.import_month}，本次未提交财务")
+        print(f"文件夹  {tilde((home / st.claims[a.import_month]['book']).parent)}")
+        if not claims.pending(st):
+            print(f"剩余分配  reimb sort {a.import_month}    查看明细  reimb show {a.import_month}")
+        else:
+            print(f"核对后运行 reimb sort    查看明细  reimb show {a.import_month}")
+        return 0
     print("✓ 完成" + (f"；还有 {len(w.warn)} 件事要你处理" if w.warn else ""))
-    say_next(load(cfg), [])
+    if a.cmd not in ("check", "sort"):
+        say_next(load(cfg), [])
     return int(strict and bool(w.warn))
 
 
@@ -106,6 +136,25 @@ def month(s: str) -> str:
     if not MONTH.fullmatch(s):
         raise argparse.ArgumentTypeError(f"月份写成 YYYYMM：{s}")
     return s
+
+
+def import_date(s: str) -> str:
+    try:
+        if date.fromisoformat(s).isoformat() == s:
+            return s
+    except ValueError:
+        pass
+    raise argparse.ArgumentTypeError("日期写成 YYYY-MM-DD，例如 2026-10-27")
+
+
+def import_month(s: str) -> str:
+    if "-" not in s:
+        return month(s)
+    first, end = s.split("-", 1)
+    last = first[:4] + end if len(end) == 2 else end
+    if not MONTH.fullmatch(first) or not MONTH.fullmatch(last) or last < first:
+        raise argparse.ArgumentTypeError("月份范围写成 202608-12，跨年写成 202612-202701，截止月份不能早于起始月份")
+    return f"{first}-{last}"
 
 
 def parse_pick(s: str) -> tuple[tuple[str, int], list[str]]:
@@ -141,7 +190,15 @@ def cmd_status(a: argparse.Namespace) -> int:
     found = work.scan(st, [])
     a.data = {"月份": [inspectors.summary(st, m) for m in inspectors.months(st.rec)],
               "可用": len(st.free()), "下一步": work.next_step(st, found)}
-    print("\n".join(work.status(st, found)))
+    if not config.LEGACY:
+        print(f"待收  {sum(f.kind == 'new' for f in found)} 张    待分配  {len(st.used_for('待分配', ''))} 张    可分配  {len(st.free())} 张")
+        for line in work.status(st, found):
+            if line.startswith(("没看成", "记录 ", "! ")):
+                print(line)
+        if a.data["月份"]:
+            print(inspectors.month_table(a.data["月份"], 100))
+    else:
+        print("\n".join(work.status(st, found)))
     say_next(st, found)
     return 0
 
@@ -151,10 +208,13 @@ def cmd_folder(a: argparse.Namespace) -> int:
     if not a.action:
         print(f"主目录    {tilde(cfg.home) if cfg.home else '未设置：reimb folder set <目录>'}")
         if cfg.home:
-            t = cfg.home / config.TEMPLATE
-            print(f"模板      {t.name if t.exists() else '没有，用内置版式'}")
-        for i, (p, deep) in enumerate(config.sources(cfg)):
-            print(f"{'扫描来源' if not i else '        '}  {tilde(p)}" + ("" if deep else "（只看这一层）") + ("" if p.is_dir() else "（不存在）"))
+            t = config.template_path(cfg.home)
+            print(f"模板      {t.relative_to(cfg.home) if t.exists() else '没有，用内置版式'}")
+        sources = config.sources(cfg)
+        if not sources:
+            print("Inbox  未设置，运行 reimb folder add ~/Downloads 添加")
+        for i, (p, deep) in enumerate(sources):
+            print(f"{'Inbox' if not i else '        '}  {tilde(p)}" + ("" if deep else "（只看这一层）") + ("" if p.is_dir() else "（不存在）"))
         return 0
     if a.action == "recover":
         return recover(a)
@@ -173,6 +233,10 @@ def cmd_folder(a: argparse.Namespace) -> int:
     listed = [x for x, _ in config.sources(cfg)]
     if a.action == "set":
         new, say = replace(cfg, home=p), f"主目录：{tilde(cfg.home) if cfg.home else '未设置'} → {tilde(p)}（文件不移动）"
+    elif a.action == "inbox":
+        default = Path.home() / "Downloads"
+        new = replace(cfg, added=() if p == default else (str(p),), removed=() if p == default else (str(default),))
+        say = f"Inbox 只扫描 {tilde(p)}（原目录不动）"
     elif a.action == "add":
         new = cfg if p in listed else replace(cfg, removed=tuple(x for x in cfg.removed if x != str(p)))
         if p not in [x for x, _ in config.sources(new)]:
@@ -217,7 +281,7 @@ def recover(a: argparse.Namespace) -> int:
         w.lines += [f"◇ {describe(i, v)}：留给实报" for i, v in st.invoices.items() if v.get("reserve")]
         w.lines += [f"  {k.replace('/', ' ')}：{STATE_NAME[p['state']]}" for k, p in sorted(st.packages.items()) if p["state"] != PAID_STATE]
         if a.from_files and (free := st.free()):
-            w.lines += ["这些票会当成没有预留；要留的，恢复后先 reimb sort --reserve 票号：", *(f"  {describe(i, st.invoices[i])}" for i in free)]
+            w.lines += ["这些票会当成没有预留；要留的，恢复后先 reimb sort --reserve 票号：" if config.LEGACY else "恢复后请核对可分配目录：", *(f"  {describe(i, st.invoices[i])}" for i in free)]
         w.warn += [f"{p.path}：{p.text}" for p in st.problems if p.code in ("changed", "missing", "duplicate")]
         w.txn.notes += about
 
@@ -310,6 +374,60 @@ def typed_into(ans: Answers, wishes: list[str]):
     return typed
 
 
+def cmd_format(a: argparse.Namespace) -> int:
+    if config.LEGACY:
+        return legacy_format(a)
+    cfg = config.load()
+    src = Path(a.file).expanduser() if a.file else None
+    sheet = book.read(src) if src else book.Sheet()
+    m = a.month or (max(map(book.row_month, sheet.rows)) if src else month_of(today()))
+    name = f"{m}报销.xlsx"
+    if a.out:
+        dst = Path(a.out).expanduser().absolute()
+        if dst.is_dir():
+            dst /= name
+    else:
+        root = cfg.home or Path.cwd()
+        dst = root / config.OPEN / m / CLAIM / name if cfg.home else root / name
+    if dst.exists() or dst.is_symlink() or dst.suffix.lower() != ".xlsx":
+        raise Stop(f"请用 -o 指定新的 .xlsx 文件，不覆盖 {tilde(dst)}")
+    template = inspectors.template(cfg)
+    data = book.build(template, sheet.rows)
+    a.data = {"文件": str(dst), "行数": len(sheet.rows), "模板": str(template or "内置")}
+    print(f"格式化  {len(sheet.rows)} 行，支出 {yuan(sheet.spent)} 元" if src else "空表  保留公式和下拉选项")
+    print(f"另存  {tilde(dst)}")
+    if confirmed(a, "保存") == "y":
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        with dst.open("xb") as f:
+            f.write(data)
+        a.executed = True
+        print("✓ 已保存")
+    return 0
+
+
+def legacy_format(a: argparse.Namespace) -> int:
+    src = Path(a.file).expanduser().absolute()
+    sheet = book.read(src)
+    name = f"{src.stem}_格式化.xlsx"
+    dst = Path(a.out).expanduser().absolute() if a.out else src.with_name(name)
+    if dst.is_dir():
+        dst /= name
+    if dst.exists() or dst.is_symlink() or dst.suffix.lower() != ".xlsx":
+        raise Stop("用 -o 指定新的 .xlsx 文件，原件不覆盖")
+    template = inspectors.template(config.load())
+    data = book.build(template, sheet.rows)
+    a.data = {"文件": str(dst), "行数": len(sheet.rows), "模板": str(template or "内置")}
+    print(f"格式化  {len(sheet.rows)} 行，支出 {yuan(sheet.spent)} 元")
+    print(f"另存    {tilde(dst)}")
+    if confirmed(a, "保存") == "y":
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        with dst.open("xb") as f:
+            f.write(data)
+        a.executed = True
+        print("✓ 已保存")
+    return 0
+
+
 def cmd_import(a: argparse.Namespace) -> int:
     ans, wishes = answers(a), []
     src = Path(a.file).expanduser()
@@ -317,32 +435,47 @@ def cmd_import(a: argparse.Namespace) -> int:
     def plan(w: Work) -> None:
         for s in wishes:
             work.reserve(w, s)
-        m = work.bring(w, src, a.month, a.repeat_ok)
+        m = work.bring(w, src, a.month, a.repeat_ok, preview=a.dry_run, from_date=a.from_date)
         claims.refill(w)
-        if w.txn.steps or any(r["state"] == "wait" for r in w.st.claims[m]["rows"]):
-            w.lines += work.rows_report(w, m)
-        if n := sum(r["state"] == "wait" for r in w.st.claims[m]["rows"]):
-            w.warn.append(f"{m} 有 {n} 行没配上票：--pick 行号=票号 指定，或收到票后 reimb sort 再配")
+        review.sync(w, m)
+        a.import_month = m
+        a.import_blocked = w.import_blocked
+        rows = w.st.claims[m]["rows"]
+        pending = sum(r["state"] == "wait" for r in rows)
+        if w.txn.steps or pending:
+            if a.details or a.json or len(rows) <= 8:
+                w.lines += work.rows_report(w, m)
+            elif not a.import_blocked:
+                matched = sum(r["state"] == "done" for r in rows)
+                skip = len(rows) - matched - pending
+                w.lines.append(f"配票  已配 {matched} 行，待配 {pending} 行，无需配票 {skip} 行")
+                w.lines.append("明细  加 --details 逐行查看")
+        if pending and not a.import_blocked and (len(rows) <= 8 or a.details or a.json):
+            w.warn.append(f"{pending} 行待配票，可以先导入")
 
     return write(a, "导入", plan, ans, "，或 行号=票号 改配", typed_into(ans, wishes))
 
 
 def cmd_sort(a: argparse.Namespace) -> int:
+    if not config.LEGACY:
+        return write(a, "分配定额", lambda w: manual.sort(w, a))
     ans, wishes = answers(a), list(a.reserve or [])
     if a.month and (a.start or a.until):
         raise Stop("写了月份就不用 --from、--until")
     if a.start and a.until and a.start > a.until:
         raise Stop("--from 不能晚于 --until")
-    first, until = a.month or a.start, a.month or a.until or last_month()
 
     def plan(w: Work) -> None:
         st = w.st
+        first, until = a.month or a.start, a.month or a.until or work.sort_until(st)
         for s in wishes:
             work.reserve(w, s)
         for s in a.unreserve or []:
             work.unreserve(w, s)
-        waiting = [(m, r) for m, c in st.claims.items() for r in c["rows"] if r["state"] == "wait"]
-        for (m, line) in ans.picks:
+        w.ans = replace(ans, picks=dict(ans.picks))
+        review.read_answers(w)
+        waiting = claims.pending(st)
+        for (m, line) in w.ans.picks:
             row = next((r for r in st.claims.get(m, {"rows": []})["rows"] if r["line"] == line), None)
             if not row:
                 raise Stop(f"写成 --pick YYYYMM:行号=票号；{m or '没写月份，'}没有第 {line} 行")
@@ -357,13 +490,21 @@ def cmd_sort(a: argparse.Namespace) -> int:
             if c["book"] and key(m, CLAIM) not in st.packages:
                 work.write_book(w, m)
         claims.refill(w)
+        for m, c in st.claims.items():
+            if not c.get("legacy"):
+                review.sync(w, m)
+        if pending := claims.pending(st):
+            held = claims.held(st)
+            w.lines.append(f"实报还有 {len(pending)} 行待配，保留 {len(held)} 张同额票，暂不分配定额")
+            if a.details or a.json:
+                w.warn += [f"{claims.label(m, r)}：{r['basis']}" for m, r in pending]
+            return
         months = work.target_months(st, first, until)
         asked = ask_claims(w, a, months)
-        work.fill(w, months)
+        work.fill(w, months, details=a.details or a.json)
         if not a.no_claims and (bare := [m for m in sorted({*months, until}) if work.sheet_due(st, m) and m not in asked]):
             w.warn.append(f"{'、'.join(bare)} 还没导入报销表：先 reimb import <报销单>，再 reimb sort")
         w.warn += work.gaps(st, months)
-        w.warn += [f"{claims.label(m, r)}：{r['basis']}" for m, c in sorted(st.claims.items()) for r in c["rows"] if r["state"] == "wait"]
 
     return write(a, "整理", plan, ans, "，或 留 票号 给实报，或 YYYYMM:行号=票号 配票", typed_into(ans, wishes))
 
@@ -421,6 +562,8 @@ def cmd_archive(a: argparse.Namespace) -> int:
 
 
 def cmd_check(a: argparse.Namespace) -> int:
+    if not config.LEGACY and not (a.duplicate or a.missing):
+        return write(a, "保存核对结果", lambda w: manual.check(w, a.month), strict=True)
     st = load(config.load())
     found = work.check(st, a.month, a.duplicate, a.missing)
     a.data = {"异常": found}
@@ -441,9 +584,10 @@ COMMANDS = {
     "template": ("系统设置", "另存当前报销模板（不覆盖）", "没有公司模板时另存内置版式。", "new", ["-n", "-o 样板.xlsx"]),
     "collect": ("发票收集", "收集发票并验票、查重", "从下载等目录收集抬头和税号正确、没有重复的发票，移到 待分配。其余留在原处并说明原因；压缩包里的发票会取出，压缩包本身不动。",
                 "move,new", ["", "~/Desktop/票", "--dry-run"]),
-    "import": ("报销处理", "导入 Ledger X 的报销单并配票", "套用报销模板生成当月报销表，并逐笔配票。票号一致或只有一张对得上时才自动配；已用于定额报销的发票只按票号或你的指定调出，并补齐原月份。",
-               "move,new,rewrite", ["报销单-202611.xlsx", "报销单.xlsx --month 202611 --pick 3=12345678"]),
-    "sort": ("报销处理", "凑定额报销", "先为未配票的报销行重新配票，再用剩余发票从最早的月份起凑定额。", "move", ["", "202611", "--until 202611 --dry-run", "--reserve 12345678"]),
+    "format": ("报销处理", "格式化报销单", "按当前模板另存整张报销单，不收票、不配票、不修改原件。", "new", ["报销单.xlsx", "报销单.xlsx -o 正式.xlsx"]),
+    "import": ("报销处理", "导入 Ledger X 的报销单并配票", "跨月明细合成一张表，保留实际日期，默认归到最后一个月。指定范围只选区间内的行，归到截止月。票号一致或只有一张对得上时才自动配；已用于定额报销的发票只按票号或你的指定调出，并补齐原月份。",
+               "move,new,rewrite", ["报销单-202611.xlsx", "报销单.xlsx --month 202608-12 -n", "累计表.xlsx --from-date 2026-10-27 -n", "报销单.xlsx --month 202611 --pick 3=12345678"]),
+    "sort": ("报销处理", "凑定额报销", "读取核对表并补配实报。全部核实后，才用剩余发票按月凑定额。", "move", ["", "202611", "--until 202611 --dry-run", "--reserve 12345678"]),
     "pack": ("报销处理", "打包报销资料", "定额和费用各打包为一个 ZIP，仅打包检查通过的部分；也用来标记是否已交财务。", "new", ["", "202611", "202611 --submitted"]),
     "archive": ("报销处理", "归档已报销的月份", "财务付清后，将当月资料移到 已报销/年份/月份 并锁定，以后仍参与查重。", "move", ["202611"]),
     "check": ("核对检查", "检查重复、缺票和异常", "逐项核对原件、配票、定额和已打的包，不修改文件。", "read", ["", "202611", "--duplicate", "--missing"]),
@@ -452,15 +596,24 @@ COMMANDS = {
 }
 TASKS = {
     "help": ["报销流程"], "capabilities": ["报销命令"], "list": ["月份", "按月汇总"], "show": ["配票依据", "同额候选"], "doctor": ["报销自检"], "history": ["报销记录"], "template": ["报销模板"],
-    "": ["发票", "报销单", "报销进度", "费用"], "collect": ["收发票", "发票查重", "整理发票", "下载的发票"], "import": ["报销表", "建报销表", "导入报销单", "配票"],
+    "": ["发票", "报销单", "报销进度", "费用"], "format": ["格式化报销单"], "collect": ["收发票", "发票查重", "整理发票", "下载的发票"], "import": ["报销表", "建报销表", "导入报销单", "配票", "跨月"],
     "sort": ["定额报销", "凑定额", "整理报销", "补贴"], "pack": ["发票打包", "打包发票", "压缩", "zip", "报销资料"], "archive": ["报销归档", "已报销"],
     "check": ["重复报销", "缺票", "发票检查"], "folder": ["报销目录", "发票来源"], "config": ["发票抬头", "税号", "报销人", "报销额度", "报销提醒"],
 }
 
 
+if not config.LEGACY:
+    del COMMANDS["import"], TASKS["import"]
+    COMMANDS["format"] = ("报销处理", "按模板生成空表或格式化报销单", "省略文件时生成空表。提供文件时保留全部明细，不核对历史、不配票。默认放到待提交的费用报销目录。", "new", ["", "--month 202611", "报销单.xlsx"])
+    COMMANDS["sort"] = ("报销处理", "只用可分配里的发票凑定额", "从最早未凑足的月份分配到本月，不动待分配和费用报销。", "move", ["", "202611", "-n"])
+    COMMANDS["check"] = ("核对检查", "核对手动挑选的费用发票", "只核对费用报销目录，差异写进配票核对表，填好后再次运行本命令。", "new,rewrite", ["202611", "202611 -n"])
+    TASKS["format"] += ["建报销表", "空表", "报销表", "导入报销单", "跨月"]
+    TASKS["check"] += ["配票", "核对报销单"]
+    TASKS["show"] = ["月度明细"]
+
 # what each fixed word means, for -h and for Tab
-ACTIONS = {"set": "更改主目录（不移动文件）", "add": "添加扫描来源", "remove": "移除扫描来源（不删除目录）", "open": "在访达中打开主目录", "recover": "从备份恢复报销记录"}
-ACTION_GROUPS = {"主目录": ["set", "open"], "扫描来源": ["add", "remove"], "记录恢复": ["recover"]}
+ACTIONS = {"set": "更改主目录（不移动文件）", "inbox": "替换全部扫描来源（默认 ~/Downloads）", "add": "添加扫描来源", "remove": "移除扫描来源（不删除目录）", "open": "在访达中打开主目录", "recover": "从备份恢复报销记录"}
+ACTION_GROUPS = {"主目录": ["set", "open"], "扫描来源": ["inbox", "add", "remove"], "记录恢复": ["recover"]}
 SETTINGS = {"person": "报销人姓名", "company": "公司全称（用于核对发票抬头）", "tax-id": "公司税号", "amount": "每月定额（元）",
             "reminder": "每天检查时间（如 10:00，off 停用）", "mode": "每天检查的处理方式"}
 VALUES = {  # offered after `config set <项目>`; mode takes nothing else, reminder any time of day
@@ -514,21 +667,29 @@ def cmd_template(a):
 
 
 def cmd_help(a):
-    if not a.query:
-        lines = ["收票  reimb collect -n", "实报  reimb import 报销单.xlsx -n", "核对  reimb show 202611",
-                 "定额  reimb sort 202611 -n", "检查  reimb check 202611", "打包  reimb pack 202611 -n",
-                 "交付  交财务后 reimb pack 202611 --submitted", "归档  收款后 reimb archive 202611 -n",
-                 "替换示例月份和文件名。-n 仅预览，去掉后确认执行。"]
+    if not config.LEGACY and not a.query:
+        lines = ["收票  reimb collect          下载 → 待分配",
+                 "制表  reimb format [文件]    有文件套模板，省略生成空表",
+                 "分票  访达拖到对应月份的费用报销或可分配，未确定的留在待分配",
+                 "核对  reimb check 202612     核对手选的实报发票",
+                 "定额  reimb sort             只用可分配里的票"]
+    elif not a.query:
+        lines = ["收票  reimb collect             发票放进待分配",
+                 "格式  reimb format 报销单.xlsx  仅按模板另存（可选）",
+                 "配票  reimb import 报销单.xlsx  报销表和匹配的发票放在一起",
+                 "分配  reimb sort                读回核对表，实报配齐后凑定额"]
     else:
         q = a.query
         target = {"实报": "import", "同额": "show", "收票": "collect", "退回": "pack", "提交": "pack", "预留": "sort"}
+        if not config.LEGACY:
+            target.update(实报="check", 同额="check", 预留="sort", 制表="format")
         matches = [k for k, v in COMMANDS.items() if q in (k, *TASKS[k]) or k == target.get(q)]
         matches = matches or [k for k, v in COMMANDS.items() if q in v[1]]
         if not matches:
             raise Stop("没有找到，运行 reimb help 查看流程")
         lines = [c["help"] for c in tree() if c["path"].split()[-1] in matches]
-        if "import" in matches or "show" in matches:
-            lines += ["同额  reimb show 202611 查候选，核实后 reimb sort 202611 --pick 202611:2=票号 -n"]
+        if config.LEGACY and ("import" in matches or "show" in matches):
+            lines += ["核对  在月份目录的配票核对表填黄色列，保存后运行 reimb sort", "同额  reimb show 202611 查候选，核实后 reimb sort 202611 --pick 202611:2=票号 -n"]
     a.data = {"说明": lines}
     print("\n".join(lines))
     return 0
@@ -582,27 +743,41 @@ def parser() -> Parser:
         s[name] = sub.add_parser(name, help=summary, description=summary, add_help=False)
         s[name].add_argument("-h", "--help", action="help", help="显示用法")
     p.add_argument("--json", action="store_true", help="输出 JSON")
-    s["help"].add_argument("query", nargs="?", metavar="关键词", help="命令或任务（如配票）").complete = {"zsh": "(收票 配票 同额 凑定额 预留 打包 提交 退回 归档)"}
+    s["help"].add_argument("query", nargs="?", metavar="关键词", help="命令或任务（如配票）").complete = {"zsh": "(收票 配票 跨月 同额 凑定额 预留 打包 提交 退回 归档)"}
     s["show"].add_argument("month", type=month, metavar="月份", help="YYYYMM")
     s["template"].add_argument("-o", "--out", metavar="文件", help="指定输出文件或目录（默认当前目录）").complete = shtab.FILE
     mon = dict(nargs="?", type=month, metavar="月份", help="YYYYMM（默认全部）")
 
     s["collect"].add_argument("dirs", nargs="*", metavar="目录", help="指定目录或压缩包（默认全部扫描来源）").complete = shtab.FILE
     s["collect"].add_argument("--accept", action="append", metavar="文件[=金额]", help="人工确认后收下无法识别的发票（抬头不符的除外）").complete = shtab.FILE
-    s["import"].add_argument("file", metavar="报销单", help="Ledger X 导出的 xlsx 或 csv").complete = {"zsh": "_files -g '*.(xlsx|csv)'"}
-    s["import"].add_argument("--month", type=month, metavar="月份", help="指定月份，YYYYMM（默认按文件名或日期判断）")
-    s["import"].add_argument("--repeat-ok", action="store_true", help="确认与其他月份相同的行是另一笔支出")
-    s["sort"].add_argument("month", **{**mon, "help": "仅凑指定月份，YYYYMM（默认到上月为止未凑足的月份）"})
-    s["sort"].add_argument("--from", dest="start", type=month, metavar="月份", help="指定起始月份（默认最早未凑足的月份）")
-    s["sort"].add_argument("--until", type=month, metavar="月份", help="指定截止月份（默认上月）")
-    s["sort"].add_argument("--reserve", action="append", metavar="票号[=月份]", help="预留发票给实报（已用于定额的会调出）")
-    s["sort"].add_argument("--unreserve", action="append", metavar="票号", help="取消预留发票")
-    s["sort"].add_argument("--no-claims", action="store_true", help="确认未导入报销表的月份没有需要预留的发票")
-    for name, what in (("import", "行号=票号"), ("sort", "月份:行号=票号")):
-        s[name].add_argument("--pick", action="append", metavar=what, help="指定报销行使用的发票（也可写 无、收据）")
-        s[name].add_argument("--not-submitted", action="append", type=month, metavar="月份", help="确认该月的包未交财务（会撤下旧包）")
-        s[name].add_argument("--returned", action="append", type=month, metavar="月份", help="确认财务已退回该月的包（会撤下旧包）")
-        s[name].add_argument("--correct", action="append", metavar="月份=依据", help="更正已报销的月份（需财务授权，并写明依据）")
+    if not config.LEGACY:
+        s["format"].add_argument("file", nargs="?", metavar="报销单", help="Ledger X 导出的 xlsx 或 csv（省略时生成空表）").complete = {"zsh": "_files -g '*.(xlsx|csv)'"}
+        s["format"].add_argument("--month", type=month, metavar="月份", help="指定存放月份（默认账单最后一个月，空表默认当月）")
+        s["format"].add_argument("-o", "--out", metavar="文件", help="指定新文件或目录（不覆盖已有文件）").complete = shtab.FILE
+        s["sort"].add_argument("month", **{**mon, "help": "仅凑指定月份，YYYYMM"})
+        s["sort"].add_argument("--from", dest="start", type=month, metavar="月份", help="指定起始月份（默认最早未凑足的月份）")
+        s["sort"].add_argument("--until", type=month, metavar="月份", help="指定截止月份（默认当月）")
+        s["sort"].add_argument("--details", action="store_true", help="列出定额发票")
+    else:
+        s["format"].add_argument("file", metavar="报销单", help="Ledger X 导出的 xlsx 或 csv").complete = {"zsh": "_files -g '*.(xlsx|csv)'"}
+        s["format"].add_argument("-o", "--out", metavar="文件", help="指定新文件或目录（默认与原件同目录）").complete = shtab.FILE
+        s["import"].add_argument("file", metavar="报销单", help="Ledger X 导出的 xlsx 或 csv").complete = {"zsh": "_files -g '*.(xlsx|csv)'"}
+        s["import"].add_argument("--month", type=import_month, metavar="月份", help="指定整表归属月（YYYYMM）或筛选月份范围（如 202608-12、202612-202701）")
+        s["import"].add_argument("--details", action="store_true", help="逐行显示配票结果、候选票号和原因")
+        s["import"].add_argument("--from-date", type=import_date, metavar="日期", help="只导入指定日期起的明细（含当天，如 2026-10-27）")
+        s["import"].add_argument("--repeat-ok", action="store_true", help="确认与其他月份相同的行是另一笔支出")
+        s["sort"].add_argument("month", **{**mon, "help": "仅凑指定月份，YYYYMM（已导入当月报销表时默认到当月，否则到上月）"})
+        s["sort"].add_argument("--from", dest="start", type=month, metavar="月份", help="指定起始月份（默认最早未凑足的月份）")
+        s["sort"].add_argument("--until", type=month, metavar="月份", help="指定截止月份（已导入当月报销表时默认当月，否则上月）")
+        s["sort"].add_argument("--details", action="store_true", help="逐行显示待配原因和定额发票")
+        s["sort"].add_argument("--reserve", action="append", metavar="票号[=月份]", help="预留发票给实报（已用于定额的会调出）")
+        s["sort"].add_argument("--unreserve", action="append", metavar="票号", help="取消预留发票")
+        s["sort"].add_argument("--no-claims", action="store_true", help="确认未导入报销表的月份没有需要预留的发票")
+        for name, what in (("import", "行号=票号"), ("sort", "月份:行号=票号")):
+            s[name].add_argument("--pick", action="append", metavar=what, help="指定报销行使用的发票（也可写 无、收据）")
+            s[name].add_argument("--not-submitted", action="append", type=month, metavar="月份", help="确认该月的包未交财务（会撤下旧包）")
+            s[name].add_argument("--returned", action="append", type=month, metavar="月份", help="确认财务已退回该月的包（会撤下旧包）")
+            s[name].add_argument("--correct", action="append", metavar="月份=依据", help="更正已报销的月份（需财务授权，并写明依据）")
     s["pack"].add_argument("month", **{**mon, "help": "YYYYMM（打包时默认全部，标记状态时需指定）"})
     g = s["pack"].add_mutually_exclusive_group()
     g.add_argument("--submitted", action="store_true", help="标记为已交财务（需指定月份）")
@@ -701,6 +876,8 @@ def main(argv: list[str] | None = None) -> int:
         if len(argv) == 2 and argv[0] == "_tab":
             inspectors.tab(argv[1])
             return 0
+        if not config.LEGACY and argv[:1] == ["import"]:
+            raise Stop("制表请用 reimb format 报销单.xlsx，核对请用 reimb check YYYYMM")
         a = parser().parse_args(argv)
         fn = a.func if a.cmd else cmd_status
         if not a.json:

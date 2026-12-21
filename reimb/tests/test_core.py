@@ -13,7 +13,8 @@ Q, C = "定额报销", "费用报销"
 
 
 @pytest.fixture
-def nov(box):
+def nov(legacy_box):
+    box = legacy_box
     """202611 定额 1250 = 950 + 300."""
     box.give((1, "950.00"), (2, "300.00"))
     out = box.run("sort", "202611", "--no-claims", "-y")
@@ -65,7 +66,8 @@ def test_same_amount_is_never_taken_by_itself(nov):  # 同额歧义
     assert nov.use(2) == (C, "202612") and nov.rec["claims"]["202612"]["rows"][0]["basis"] == "你指定"
 
 
-def test_all_formats_of_the_invoice_move_together(box):  # 同票多格式
+def test_all_formats_of_the_invoice_move_together(legacy_box):  # 同票多格式
+    box = legacy_box
     (box.down / "a.pdf").write_bytes(pdf(2, "300.00"))
     (box.down / "b.ofd").write_bytes(ofd(2, "300.00"))
     (box.down / "c.xml").write_bytes(xml(2, "300.00"))

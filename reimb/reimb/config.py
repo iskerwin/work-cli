@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import tomllib
 from dataclasses import dataclass, field, replace
@@ -11,6 +12,9 @@ from pathlib import Path
 
 from .base import Stop, cents, config_dir, yuan
 
+# Compatibility for installations that still explicitly use automatic invoice routing.
+LEGACY = os.getenv("REIMB_LEGACY") == "1"
+READY, OPEN = "可分配", "待提交"
 MODES = ("remind", "auto", "manual")
 TEMPLATE = "报销模板.xlsx"
 KEYS = {"person": "报销人", "company": "公司全称", "tax-id": "税号", "amount": "每月定额", "reminder": "每天检查时间", "mode": "方式"}
@@ -55,7 +59,13 @@ def cloud() -> Path:
 def find_home() -> Path | None:
     """The one company folder under Work with a 报销模板.xlsx in a 报销 folder; None when there is none or several."""
     found = sorted({p.parent for p in (cloud() / "Work").glob(f"*/*报销*/{TEMPLATE}")})
+    found = sorted(set(found) | {p.parent.parent for p in (cloud() / "Work").glob(f"*/*报销*/模板/{TEMPLATE}")})
     return found[0] if len(found) == 1 else None
+
+
+def template_path(home: Path) -> Path:
+    target = home / "模板" / TEMPLATE
+    return target if target.is_file() or not (home / TEMPLATE).is_file() else home / TEMPLATE
 
 
 def load() -> Config:
@@ -125,10 +135,7 @@ def save(c: Config) -> None:
 
 def sources(c: Config) -> list[tuple[Path, bool]]:
     """(folder, whether its subfolders count). The default ones less those removed, plus those added."""
-    work = cloud() / "Work"
-    inboxes = [p for depth in ("*", "*/*") for p in work.glob(depth)
-               if p.is_dir() and re.fullmatch(r"(?:\d+[_.\- ]*)?(?:inbox|收件箱)(?:｜.*)?|.*｜inbox", p.name, re.I)]
-    out = [(Path.home() / "Downloads", True), (cloud() / "Downloads", True), (work, False), *((p, True) for p in sorted(inboxes))]
+    out = [(Path.home() / "Downloads", True)]
     out = [(p, deep) for p, deep in out if str(p) not in c.removed]
     out += [(Path(a), True) for a in c.added if Path(a) not in [p for p, _ in out]]
     return out

@@ -177,3 +177,10 @@ def box(tmp_path):
     real = Path.home() / "Library/Mobile Documents"
     assert real not in b.home.parents
     return b
+
+
+@pytest.fixture
+def legacy_box(box):
+    """Exercise the opt-in legacy automatic matching workflow with its original fixtures."""
+    box.env["REIMB_LEGACY"] = "1"
+    return box

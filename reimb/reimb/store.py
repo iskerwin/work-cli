@@ -182,6 +182,8 @@ def _tidy_up(home: Path, moves: list[list[str]]) -> None:
     shutil.rmtree(home / META / "staging", ignore_errors=True)
     for p in {Path(x).parent for m in moves for x in m}:
         while p != home and home in p.parents:
+            if p.parent == home and p.name.lower() in ("inbox", "收件箱", "待分配", "可分配", "待提交", "模板"):
+                break
             try:
                 (p / ".DS_Store").unlink(missing_ok=True) if [c.name for c in p.iterdir()] == [".DS_Store"] else None
                 p.rmdir()

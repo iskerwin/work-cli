@@ -45,7 +45,8 @@ def test_collect_takes_the_sound_and_leaves_the_rest(box):
     assert "抬头或税号不对，不能收" in box.run("collect", "--accept", box.down / "other.pdf", "-y")
 
 
-def test_another_format_later_joins_and_paid_history_blocks(box):
+def test_another_format_later_joins_and_paid_history_blocks(legacy_box):
+    box = legacy_box
     (box.down / "a.pdf").write_bytes(pdf(1, "1200.00"))
     box.run("collect", "-y")
     (box.down / "a.xml").write_bytes(xml(1, "1200.00"))
@@ -70,7 +71,8 @@ def test_old_invoice_needs_its_code(box):
     assert "旧版发票缺发票代码" in invoice.from_text(t.replace("发票代码：044002000111", ""), COMPANY, TAX).issues[0]
 
 
-def test_sort_covers_earliest_months_and_asks_about_missing_sheets(box):
+def test_sort_covers_earliest_months_and_asks_about_missing_sheets(legacy_box):
+    box = legacy_box
     box.give((1, "700.00", "2026-09-01"), (2, "500.00", "2026-09-02"), (3, "1300.00", "2026-10-05"), (4, "100.00"))
     out = box.run("sort", "--from", "202609", "--until", "202611", "-y", ok=1)
     assert "还没导入报销表" in out
@@ -80,7 +82,8 @@ def test_sort_covers_earliest_months_and_asks_about_missing_sheets(box):
     assert "没有要改的" in box.run("sort", "--until", "202611", "--no-claims", "-y")
 
 
-def test_sort_says_to_import_first_even_when_nothing_can_be_covered(box):
+def test_sort_says_to_import_first_even_when_nothing_can_be_covered(legacy_box):
+    box = legacy_box
     box.down.joinpath("a.xml").write_bytes(xml(1, "100.00"))
     step = "下一步    reimb import <202611 的报销单.xlsx>"
     assert step in box.run("collect", "-y")
@@ -93,14 +96,16 @@ def test_sort_says_to_import_first_even_when_nothing_can_be_covered(box):
     assert "还没导入报销表" not in box.run("sort", "-y") and "reimb import" not in box.run()
 
 
-def test_sort_names_a_month_without_a_sheet_once(box):
+def test_sort_names_a_month_without_a_sheet_once(legacy_box):
+    box = legacy_box
     box.give((1, "1200.00"))
     assert box.run("sort", "202611", "-n").count("还没导入报销表") == 1
     box.run("sort", "202611", "--no-claims", "-y")
     assert "还没导入报销表" not in box.run("sort", "202611", "-y")
 
 
-def test_sort_in_a_terminal_keeps_back_what_the_user_names(box):
+def test_sort_in_a_terminal_keeps_back_what_the_user_names(legacy_box):
+    box = legacy_box
     box.give((1, "1200.00"), (2, "1300.00"))
     out = box.talk("sort", "202611", say=[number(1), "没有", "y"])
     assert "有要留给实报的吗" in out and box.use(1) == (POOL, "") and box.use(2) == (Q, "202611")
@@ -108,7 +113,8 @@ def test_sort_in_a_terminal_keeps_back_what_the_user_names(box):
     assert box.use(2) == (Q, "202611")
 
 
-def test_rows_without_invoice_are_left_alone_and_ties_wait(box):
+def test_rows_without_invoice_are_left_alone_and_ties_wait(legacy_box):
+    box = legacy_box
     box.give((1, "8.20", "2026-11-02"), (2, "8.20", "2026-11-03"), (3, "15.00", "2026-11-04"))
     f = sheet(box.root / "202611.xlsx", ("2026-11-01", 500, "备用金", "收入"), ("2026-11-04", 15, "手套", "收据"), ("2026-11-04", 15, "停车", "无"),
               ("2026-11-09", 8.2, "打车", "发票"), ("2026-11-02", 8.2, "打车", "发票", "打车"), ("2026-11-06", -5, "退款", "发票"), ("2026-11-07", 99, "材料", "发票"))
@@ -125,7 +131,8 @@ def test_rows_without_invoice_are_left_alone_and_ties_wait(box):
     assert book.read(box.home / "202611/费用报销/202611报销.xlsx").spent == 14040
 
 
-def test_csv_and_wrong_totals(box):
+def test_csv_and_wrong_totals(legacy_box):
+    box = legacy_box
     box.give((1, "8.20"))
     f = box.root / "报销单-202611.csv"
     f.write_text(f'﻿No.,Date,Merchant,Description,Paid with,Amount,Currency,Attachments\r\n1,2026-11-05,店,"打车, 回程",支付宝,8.20,CNY,dzfp_{number(1)}_x.pdf\r\nTotal,,,,,8.20,CNY,\r\n', encoding="utf-8")
@@ -137,7 +144,8 @@ def test_csv_and_wrong_totals(box):
     assert "只能导入人民币" in box.run("import", f, "-y", ok=1)
 
 
-def test_stale_or_tampered_things_are_caught(box):
+def test_stale_or_tampered_things_are_caught(legacy_box):
+    box = legacy_box
     box.give((1, "1200.00"))
     box.run("sort", "202611", "--no-claims", "-y")
     box.run("pack", "-y")
@@ -156,7 +164,8 @@ def test_stale_or_tampered_things_are_caught(box):
     assert "原件不见了" in box.run("check", "--missing", ok=1)
 
 
-def test_records_are_rebuilt_from_files(box):
+def test_records_are_rebuilt_from_files(legacy_box):
+    box = legacy_box
     box.give((1, "1200.00"), (2, "300.00"), (3, "77.00"))
     box.run("import", sheet(box.root / "202611.xlsx", ("2026-11-05", 300, "餐费", "发票")), "-y")
     box.run("sort", "202611", "-y")
@@ -192,8 +201,11 @@ def legacy(box):
     zipped(box.home / "甲_202610_定额报销（1200.00元）.zip", {"甲_202610_定额报销（1200.00元）/发票金额1200.00元.pdf": pdf(4, "1200.00")})
 
 
-def test_earlier_tools_folders_are_read_where_they_are(box):
+def test_earlier_tools_folders_are_read_where_they_are(legacy_box):
+    box = legacy_box
     legacy(box)
+    assert "待收      0 张" in box.run()  # loose files outside Downloads require an explicit source
+    box.run("folder", "add", box.home, "-y")
     seen = box.files()
     out = box.run()
     assert box.files() == seen
@@ -281,7 +293,7 @@ def test_job_is_only_turned_on_for_the_installed_new_tool(box):
 
 def test_public_commands_show(box):
     tree = json.loads(box.run("--describe-commands"))["commands"]
-    assert [n["path"] for n in tree] == ["reimb", *(f"reimb {c}" for c in ("help", "capabilities", "list", "show", "history", "doctor", "template", "collect", "import", "sort", "pack", "archive", "check", "folder", "config"))]
+    assert [n["path"] for n in tree] == ["reimb", *(f"reimb {c}" for c in ("help", "capabilities", "list", "show", "history", "doctor", "template", "collect", "format", "sort", "pack", "archive", "check", "folder", "config"))]
     for text in (box.run("-h"), box.run("--print-completion", "zsh"), box.run("--describe-commands")):
         assert "_daily" not in text
     paths = {n["path"] for n in tree}
@@ -412,7 +424,8 @@ def test_image_is_read_by_its_qr_code(box):
     assert list(v) == [number(7)] and v[number(7)]["amount"] == 3200 and len(v[number(7)]["files"]) == 2  # one with its XML
 
 
-def test_unwinding_puts_every_file_back(box):
+def test_unwinding_puts_every_file_back(legacy_box):
+    box = legacy_box
     import subprocess
     import sys
     from pathlib import Path
@@ -431,7 +444,8 @@ def test_unwinding_puts_every_file_back(box):
     assert {k: v for k, v in box.files().items() if "/.reimb/" not in k and "/打包/" not in k} == seen
 
 
-def test_hand_edited_sheet_blocks_packing_until_imported_again(box):
+def test_hand_edited_sheet_blocks_packing_until_imported_again(legacy_box):
+    box = legacy_box
     box.give((1, "8.20"))
     f = sheet(box.root / "202611.xlsx", ("2026-11-05", 8.2, "打车", "发票"))
     box.run("import", f, "-y")
@@ -449,7 +463,8 @@ def test_hand_edited_sheet_blocks_packing_until_imported_again(box):
 
 
 @pytest.fixture
-def kept(box):
+def kept(legacy_box):
+    box = legacy_box
     """202610 handed in; an invoice reserved out of the pool, which leaves no trace in any file; 202611 still open."""
     box.give((1, "1200.00"))
     box.run("sort", "202610", "--no-claims", "-y")
@@ -543,7 +558,8 @@ def test_lost_records_in_auto_mode_collect_nothing(kept):
     assert "recover" not in kept.run("_daily")  # said once
 
 
-def test_corrected_paid_month_survives_lost_records(box):
+def test_corrected_paid_month_survives_lost_records(legacy_box):
+    box = legacy_box
     box.give((1, "950.00"), (2, "300.00"))
     box.run("sort", "202611", "--no-claims", "-y")
     box.run("pack", "-y")
@@ -647,7 +663,7 @@ def test_unseen_image_already_filed_stops_writes(box):
     (box.down / "7.xml").write_bytes(xml(7, "900.00"))
     seen = box.files()
     bad = fake(box, "exit 1")
-    for args in (("collect",), ("sort", "--no-claims")):
+    for args in (("collect",), ("sort",)):
         assert "没识别成功" in box.run(*args, "-y", ok=1, **bad)
     assert {k: v for k, v in box.files().items() if not k.startswith("bin/")} == seen
     box.run("collect", "-y")
@@ -670,7 +686,8 @@ def test_real_recognition_tells_a_plain_picture_from_no_service(tmp_path, monkey
         invoice.see(data, ".png")
 
 
-def test_month_review_without_ai(box, tmp_path):
+def test_month_review_without_ai(legacy_box, tmp_path):
+    box = legacy_box
     assert "配票" in box.run("help", "配票")
     assert "设置" in box.run("doctor")
     assert not json.loads(box.run("capabilities", "--json"))["外部模型"]
@@ -697,3 +714,287 @@ def test_month_review_without_ai(box, tmp_path):
     box.run("template", "-o", out, "-y")
     assert out.is_file()
     box.run("template", "-o", out, "-y", ok=1)
+
+
+def test_month_table_alignment():
+    import unicodedata
+    from reimb.inspectors import month_table
+
+    rows = [
+        {"月份": "202612", "实报": "未导入", "费用包": "未打包", "待配": 0,
+         "定额": "259.32", "定额包": "没记录交没交", "差额": "940.68"},
+        {"月份": "202608", "实报": "123456.78", "费用包": "已报销", "待配": 0,
+         "定额": "1309.33", "定额包": "已交财务", "差额": "0.00"},
+    ]
+
+    def width(text):
+        return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
+
+    header, rule, first, second, _, note = month_table(rows, 80).splitlines()
+    assert len({width(s) for s in (header, rule, first, second)}) == 1
+    assert [width(s) for s in first.split("│")] == [width(s) for s in second.split("│")]
+    assert "未导入" in first and "待确认" in first and "已打包" in note
+    assert "已提交" in second and "123456.78" in second
+    assert rows[0]["定额包"] == "没记录交没交"
+    narrow = month_table(rows, 32)
+    assert all(width(s) <= 32 for s in narrow.splitlines())
+    assert "940.68" in narrow and "123456.78" in narrow
+
+
+def test_import_formula_template(legacy_box):
+    box = legacy_box
+    from openpyxl import load_workbook
+    from openpyxl.formatting.rule import FormulaRule
+    from openpyxl.styles import PatternFill
+    from openpyxl.worksheet.datavalidation import DataValidation
+    from reimb import book
+
+    template = box.home / "报销模板.xlsx"
+    base = book._blank()
+    ws = base.active
+    ws.insert_rows(3, 41)
+    ws["A2"] = '=IF(COUNT(C2:D2)=0,"",ROW()-1)'
+    ws["E2"] = '=IF(COUNT(C2:D2)=0,"",ROUND(SUM(C$2:C2)-SUM(D$2:D2),2))'
+    ws["B3"].fill = PatternFill("solid", fgColor="FF123456")
+    ws["K1"].fill = PatternFill("solid", fgColor="FF008877")
+    ws.column_dimensions["J"].width = 19
+    ws.page_setup.fitToHeight = 1
+    for col, name in [("J", "停车费"), ("M", "收据")]:
+        for i, label in enumerate([name, book.BLANK, "总计"], 2):
+            ws[f"{col}{i}"] = label
+    ws.conditional_formatting.add("K4", FormulaRule(formula=["K4<>$D$44"]))
+    ws.conditional_formatting.add("G2:H43", FormulaRule(formula=['G2=""']))
+    ws.add_data_validation(DataValidation(type="custom", formula1="ISNUMBER(C2)", sqref="C2:D43"))
+    base.save(template)
+    f = box.root / "202611.xlsx"
+    row = ("2026-11-01", 12.5, "费用", "收据", "新分类")
+    sheet(f, row, row)
+    box.run("import", f, "-y")
+    made = box.home / "202611/费用报销/202611报销.xlsx"
+    out = load_workbook(made).active
+    assert out["B3"].fill.fgColor.rgb == "FF123456" and out["K1"].fill.fgColor.rgb == "FF008877"
+    assert out["E3"].value == '=IF(COUNT(C3:D3)=0,"",ROUND(SUM(C$2:C3)-SUM(D$2:D3),2))'
+    assert out["J3"].value == "新分类" and out.column_dimensions["J"].width == 19
+    assert out.conditional_formatting["K5"][0].formula == ["K5<>$D$4"]
+    assert out.conditional_formatting["G2:H3"]
+    assert {str(d.sqref) for d in out.data_validations.dataValidation} == {"C2:D3", "G2:G3", "H2:H3"}
+    assert load_workbook(made, data_only=True).active["K5"].value == 25
+    assert out.page_setup.fitToHeight == 1
+    ws.column_dimensions["J"].width = 23
+    base.save(template)
+    assert "重新生成" in box.run("import", f, "-n")
+    assert load_workbook(made).active.column_dimensions["J"].width == 19
+    box.run("import", f, "-y")
+    assert load_workbook(made).active.column_dimensions["J"].width == 23
+    assert "没有要改的" in box.run("import", f, "-y")
+    sheet(f, *([row] * 45))
+    box.run("import", f, "-y")
+    out = load_workbook(made).active
+    assert out["A47"].value == "合计" and out.page_setup.fitToHeight == 0
+    assert out.conditional_formatting["K5"][0].formula == ["K5<>$D$47"]
+    assert out.conditional_formatting["G2:H46"] and "$D$46" in out["K3"].value
+    assert load_workbook(made, data_only=True).active["D47"].value == 562.5
+    box.run("pack", "-y")
+    ws.column_dimensions["J"].width = 25
+    base.save(template)
+    packed = box.files()
+    assert "已打包" in box.run("import", f, "-y")
+    assert box.packs() and box.files() == packed
+
+
+def test_import_cross_month_period(legacy_box):
+    box = legacy_box
+    assert "202608-12" in box.run("help", "跨月")
+    from reimb import book
+    f = sheet(box.root / "报销单--float-demo-20260831.xlsx",
+              ("2026-12-03", 20, "餐费", "收据"), ("2026-08-10", 100, "备用金", "收入"),
+              ("2026-09-02", 15, "车费", "无"))
+    seen = box.files()
+    assert "合并到 202612" in box.run("import", f, "-n")
+    assert "选中 2/3 行" in box.run("import", f, "--month", "202609-12", "-n")
+    assert "没有报销明细" in box.run("import", f, "--month", "202610-11", "-y", ok=1)
+    for bad in ("202612-08", "202608-13", "202608-202601", "202608-"):
+        assert "月份范围" in box.run("import", f, "--month", bad, "-n", ok=2)
+    assert seen == box.files()
+    box.run("import", f, "--month", "202608-12", "-y")
+    dst = box.home / "202612/费用报销/202612报销.xlsx"
+    made = book.read(dst)
+    assert (made.spent, made.received) == (3500, 10000)
+    assert [r["day"] for r in made.rows] == ["2026-12-03", "2026-08-10", "2026-09-02"]
+    assert "没有要改的" in box.run("import", f, "-y")
+    assert "未覆盖原表" in box.run("import", f, "--month", "202612-12", "-y", ok=1)
+
+
+def test_import_cross_year_filter_keeps_source_lines(legacy_box):
+    box = legacy_box
+    f = sheet(box.root / "账单.xlsx", ("2026-11-04", 10, "旧", "无"), ("2026-12-01", 20, "餐费", "发票"),
+              ("2027-01-02", 30, "交通", "收据"))
+    box.run("import", f, "--month", "202612-202701", "--pick", "3=无", "-y")
+    rows = box.rec["claims"]["202701"]["rows"]
+    assert [(r["line"], r["voucher"]) for r in rows] == [(3, "无"), (4, "收据")]
+
+
+def test_import_checks_old_claim_dates_across_folders(legacy_box):
+    box = legacy_box
+    old = box.home / "已报销/甲_202608_报销发票（20.00元）"
+    old.mkdir(parents=True)
+    (old / "票.xml").write_bytes(xml(1, "20.00"))
+    sheet(old / "202608报销.xlsx", ("2026-09-03", 20, "旧备注", "收据"))
+    box.run("collect", "-y")
+    f = sheet(box.root / "账单.xlsx", ("2026-09-03", 20, "新备注", "收据"), ("2026-12-03", 30, "交通", "无"))
+    assert "可能重复报销" in box.run("import", f, "-n")
+    assert "可能重复报销" in box.run("import", f, "-y", ok=1)
+    assert not (box.home / "202612").exists()
+    assert "选中 1/2 行" in box.run("import", f, "--month", "202610-12", "-n")
+
+
+@pytest.mark.parametrize("with_zip", [True, False])
+def test_submitted_legacy_statement_and_incremental_import(legacy_box, with_zip):
+    box = legacy_box
+    folder = box.home / "已提交/甲_202608_报销发票（20.00元）"
+    folder.mkdir(parents=True)
+    (folder / "票.xml").write_bytes(xml(1, "20.00"))
+    old = sheet(folder / "202608报销.xlsx", ("2026-09-03", 20, "旧备注", "发票"))
+    if with_zip:
+        zipped(folder.parent / (folder.name + ".zip"), {f"{folder.name}/{p.name}": p.read_bytes() for p in folder.iterdir()})
+    f = sheet(box.root / "累计.xlsx", ("2026-09-03", 20, "新备注", "发票"), ("2026-10-27", 30, "其他", "收据"),
+              ("2026-12-05", -2, "退款", "无"))
+    assert "已提交" in box.run("list")
+    assert "--from-date 2026-10-27" in box.run("import", f, "-y", ok=1)
+    assert "日期写成" in box.run("import", f, "--from-date", "2026-02-30", "-n", ok=2)
+    assert "没有明细" in box.run("import", f, "--from-date", "2027-01-01", "-n", ok=1)
+    args = ("import", f, "--month", "202608-12", "--from-date", "2026-10-27")
+    before = box.files()
+    assert "选中 2/3 行" in box.run(*args, "-n")
+    assert box.files() == before
+    assert "28.00 元" in box.run(*args, "-y")
+    assert box.rec["packages"]["202608/费用报销"]["state"] == "submitted"
+    assert box.use(1) == (C, "202608")
+    assert [r["line"] for r in box.rec["claims"]["202612"]["rows"]] == [3, 4]
+    assert "没有要改的" in box.run(*args, "-y")
+    box.run("archive", "202608", "-y")
+    assert box.rec["packages"]["202608/费用报销"]["state"] == "paid"
+    assert not old.exists() and (box.home / "已报销/2026/202608" / folder.name / old.name).is_file()
+    assert box.rec["invoices"][number(1)]["files"][0]["path"].startswith("已报销/2026/202608/")
+    assert "可能重复报销" in box.run("import", f, "-y", ok=1)
+
+
+def test_import_summary_and_next_step(legacy_box):
+    box = legacy_box
+    f = sheet(box.root / "202612.xlsx", *[("2026-12-01", n, "餐费", "发票") for n in range(1, 12)])
+    preview = box.run("import", f, "-n")
+    assert "待配 11 行" in preview and "未导入" in preview and "第 12 行" not in preview
+    assert "第 12 行" in box.run("import", f, "--details", "-n")
+    assert "第 12 行" in box.run("import", f, "--json", "-n")
+    result = box.run("import", f, "-y")
+    assert "已导入 202612" in result and "reimb show 202612" in result
+
+
+def test_inbox_import_and_sort(legacy_box):
+    box = legacy_box
+    inbox = box.home / "Inbox"
+    inbox.mkdir()
+    assert "Inbox  ~/Downloads" in box.run("folder")
+    box.run("folder", "inbox", inbox, "-y")
+    assert "~/Downloads" not in box.run("folder")
+    for i, amount in enumerate(["22.50", "1200.00", "30.00", "30.00"], 1):
+        (inbox / f"{i}.xml").write_bytes(xml(i, amount, "2026-12-02"))
+    box.run("collect", "-y")
+    assert not list(inbox.iterdir())
+    assert all(box.use(i) == (POOL, "") for i in range(1, 5))
+    f = sheet(box.root / "累计.xlsx", ("2026-12-02", 22.5, "快递", ""), ("2026-12-02", 30, "交通", "发票"))
+    out = box.talk("import", f, say=["y"])
+    assert "用哪张" not in out and "202612/费用报销" in out
+    assert {p.name for p in (box.home / "202612/费用报销").iterdir()} == {"202612报销.xlsx", "发票金额22.50元.xml"}
+    box.run("sort", "-y")
+    assert "1 行待配" in box.run("sort", "-n")
+    assert "2 张同额" in box.run("sort", "-n", "--details")
+    assert box.use(2) == (POOL, "")
+    import openpyxl
+    path = box.home / "202612/202612配票核对.xlsx"
+    wb = openpyxl.load_workbook(path)
+    wb.active["F4"] = "收据"
+    wb.save(path)
+    box.run("sort", "-y")
+    assert not path.exists()
+    assert box.use(1) == (C, "202612") and box.use(2) == (Q, "202612")
+    assert box.use(3) == box.use(4) == (POOL, "")
+
+
+def test_plain_import_confirms_cumulative_cutoff(legacy_box):
+    box = legacy_box
+    folder = box.home / "已提交/甲_202608_报销发票（30.00元）"
+    folder.mkdir(parents=True)
+    (folder / "票.xml").write_bytes(xml(1, "30.00"))
+    rows = [("2026-08-03", 20, "旧", "发票"), ("2026-09-03", 10, "交通", "收据")]
+    sheet(folder / "202608报销.xlsx", *rows)
+    f = sheet(box.root / "累计.xlsx", *rows, ("2026-12-01", 5, "快递", "发票"))
+    assert "可能重复报销" in box.run("import", f, "-y", ok=1)
+    assert "拟从 2026-12-01" in box.run("import", f, "-n")
+    assert "确认只导入" in box.talk("import", f, say=["n"])
+    assert not (box.home / "202612").exists()
+    box.talk("import", f, say=["y"])
+    assert [r["line"] for r in box.rec["claims"]["202612"]["rows"]] == [4]
+    assert box.use(1) == (C, "202608")
+
+
+def test_review_split_and_format(legacy_box):
+    box = legacy_box
+    import openpyxl
+    from reimb import book
+
+    f = sheet(box.root / "账.xlsx", ("2026-12-02", 53, "快递", "发票"), ("2026-12-03", 80, "交通", ""))
+    box.run("format", f, "-n")
+    dst = box.root / "账_格式化.xlsx"
+    assert not dst.exists()
+    box.run("format", f, "-y")
+    assert book.read(dst).spent == 13300 and not (box.home / "202612").exists()
+    assert "不覆盖" in box.run("format", f, "-y", ok=1)
+    box.give((1, "23.00"), (2, "30.00"), (3, "1200.00"))
+    box.run("import", dst, "-y")
+    path = box.home / "202612/202612配票核对.xlsx"
+    wb = openpyxl.load_workbook(path)
+    assert "、" in wb.active["G4"].value and wb["待分配"].max_row == 6
+    wb.active["F4"] = number(1)
+    wb.save(path)
+    assert "合计" in box.run("sort", "-y", ok=1)
+    wb.active["F4"] = f"{number(1)}，{number(2)}"
+    wb.save(path)
+    assert "暂不分配" in box.run("sort", "-y")
+    assert box.use(1) == box.use(2) == (C, "202612") and box.use(3) == (POOL, "")
+    wb = openpyxl.load_workbook(path)
+    assert wb.active.max_row == 4 and wb.active["C4"].value == "交通"
+    wb.active["F4"] = "无"
+    wb.save(path)
+    box.run("sort", "-n")
+    assert box.use(3) == (POOL, "")
+    box.run("sort", "-y")
+    assert box.use(3) == (Q, "202612") and not path.exists()
+    assert book.read(box.home / "202612/费用报销/202612报销.xlsx").rows[1]["voucher"] == "无"
+
+
+def test_optional_ranking_cannot_make_a_pick(monkeypatch):
+    from reimb import suggest
+
+    class Local:
+        def request(self, *args):
+            assert "秘密" not in str(args)
+
+        def getresponse(self):
+            return self
+
+        status = 200
+
+        def read(self, limit):
+            return b'{"response":"{\\"choice\\":2}"}'
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(suggest.http.client, "HTTPConnection", lambda *a, **kw: Local())
+    row = dict(day="2026-12-01", type="快递", amount=100, note="秘密")
+    data = {i: dict(day=row["day"], category="快递", amount=v) for i, v in enumerate([50, 50, 30, 70])}
+    groups = suggest.options(row, data)
+    assert len(groups) == 2
+    assert suggest.rank("", row, data, groups) is None
+    assert suggest.rank("test", row, data, groups) == 1

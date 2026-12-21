@@ -22,7 +22,7 @@ VOUCHERS = ["发票", "收据", "无"]
 BLANK = "（未填）"
 ALIAS = {"日期": "day", "date": "day", "收入": "income", "支出": "spent", "金额": "spent", "amount": "spent", "备注": "note",
          "备注/详见报销清单": "note", "说明": "note", "description": "note", "商户": "payee", "merchant": "payee", "支出类型": "type",
-         "凭证类型": "voucher", "附件": "docs", "attachments": "docs", "币种": "currency", "currency": "currency"}
+         "凭证类型": "voucher", "凭证": "voucher", "附件": "docs", "attachments": "docs", "币种": "currency", "currency": "currency"}
 
 
 @dataclass
@@ -127,17 +127,55 @@ def _xlsx(p: Path) -> list[list]:
     return [list(r[:8]) for r in wb.worksheets[0].iter_rows(values_only=True)]  # past H are the summaries
 
 
+def row_month(row: dict) -> str:
+    return row["day"][:7].replace("-", "")
+
+
 def guess_month(p: Path, rows: list[dict]) -> str:
-    """From the file name (202611, 2026-11), else the one month all rows fall in."""
-    if m := re.search(r"(?<!\d)(20\d\d)[-_.年]?(0[1-9]|1[0-2])(?!\d)", p.stem):
+    """A multi-month statement closes with the last transaction, regardless of export name."""
+    found = {row_month(r) for r in rows}
+    if len(found) == 1 and (m := re.search(r"(?<!\d)(20\d\d)[-_.年]?(0[1-9]|1[0-2])(?!\d)", p.stem)):
         return "".join(m.groups())
-    found = {r["day"][:7].replace("-", "") for r in rows}
-    if len(found) == 1:
-        return found.pop()
-    raise Stop(f"看不出是哪个月的报销表（日期跨 {min(found)} 到 {max(found)}），加 --month YYYYMM")
+    return max(found)
 
 
 # ── writing ──
+
+
+def _summary_labels(ws, col):
+    """A formula-based template has a category list followed by 未填 and 总计."""
+    names = []
+    for r in range(2, ws.max_row):
+        name = ws[f"{col}{r}"].value
+        if name == BLANK and ws[f"{col}{r + 1}"].value == "总计":
+            return names
+        if not isinstance(name, str) or not name.strip() or name in names:
+            break
+        names.append(name)
+    return []
+
+
+def _resize_rules(ws, rules, old_total, total, summary_rows):
+    """Move the template's detail ranges and summary warnings with their formulas."""
+    from copy import deepcopy
+
+    def move(match):
+        col, row = match.groups()
+        letter = col.strip("$")
+        if letter in "ABCDEFGH":
+            row = {old_total - 1: total - 1, old_total: total}.get(int(row), row)
+        else:
+            row = summary_rows.get((letter, int(row)), row)
+        return f"{col}{row}"
+
+    def resize(text):
+        return re.sub(r"(?<![A-Z])(\$?[A-HJKMN]\$?)([0-9]+)", move, text)
+
+    for area in rules:
+        for source in rules[area]:
+            rule = deepcopy(source)
+            rule.formula = [resize(f) for f in rule.formula]
+            ws.conditional_formatting.add(resize(str(area.sqref)), rule)
 
 
 def build(template: Path | None, rows: list[dict]) -> bytes:
@@ -155,8 +193,28 @@ def build(template: Path | None, rows: list[dict]) -> bytes:
     old_total = next((r for r in range(2, ws.max_row + 1) if str(ws.cell(r, 1).value or "").strip() == "合计"), None)
     if not old_total or old_total < 3:
         raise Stop(f"模板里找不到「合计」行：{template}")
+    empty = not rows
+    if empty:
+        rows = [dict(day="", income=False, amount=0, note="", type="", voucher="")
+                for _ in range(old_total - 2 if template else 30)]
     style = lambda r: ([copy(ws.cell(r, c)._style) for c in range(1, 9)], ws.row_dimensions[r].height)
     body, foot = style(old_total - 1), style(old_total)  # the first rows of the company's template are red samples
+    categories = {col: _summary_labels(ws, col) for col in ("J", "M")}
+    modern = all(categories.values()) and not ws._pivots
+    if modern:
+        from openpyxl.formula.translate import Translator
+        # Keep the template's alternating fills and formula anchors, never sample values.
+        stripes = [style(r) for r in range(2, min(4, old_total))]
+        anchors = {c: Translator(ws[c + "2"].value, origin=c + "2") for c in "AE"
+                   if ws[c + "2"].data_type == "f"}
+        rules = ws.conditional_formatting
+        validations = ws.data_validations.dataValidation
+        summary_rows = {}
+        summary_styles = {}
+        for col, names in categories.items():
+            pair = (col, chr(ord(col) + 1))
+            for r in range(2, len(names) + 4):
+                summary_styles[col, r] = [copy(ws[f"{c}{r}"]._style) for c in pair]
     head_side = [copy(ws.cell(1, c)._style) for c in (6, 8)]
     side = [copy(ws.cell(old_total - 1, c)._style) for c in (6, 4)]
     side_foot = [copy(ws.cell(old_total, c)._style) for c in (6, 4)]
@@ -169,17 +227,21 @@ def build(template: Path | None, rows: list[dict]) -> bytes:
     for r in list(ws.row_dimensions):
         if r > 1:
             del ws.row_dimensions[r]
-    for c in range(9, ws.max_column + 1):
-        if not isinstance(ws.cell(1, c), MergedCell):
-            ws.cell(1, c).value = None
-            ws.cell(1, c)._style = copy(ws.cell(1, 9)._style)
+    if not modern:
+        for c in range(9, ws.max_column + 1):
+            if not isinstance(ws.cell(1, c), MergedCell):
+                ws.cell(1, c).value = None
+                ws.cell(1, c)._style = copy(ws.cell(1, 9)._style)
 
     last, total = len(rows) + 1, len(rows) + 2
-    value: dict[str, int | float] = {}  # results of the formulas
+    value: dict[str, int | float | None] = {}  # results of the formulas
 
     def formula(ref: str, f: str, result: float) -> None:
+        if modern and ref[0] in anchors and int(ref[1:]) <= last:
+            f = anchors[ref[0]].translate_formula(ref)
         ws[ref] = f
-        value[ref] = result
+        # In a hand-entry sheet the template hides sequence and balance until a row is used.
+        value[ref] = None if empty and f.startswith("=IF(") and '""' in f else result
 
     def text(r: int, c: int, s: str) -> None:
         cell = ws.cell(r, c)
@@ -194,11 +256,14 @@ def build(template: Path | None, rows: list[dict]) -> bytes:
 
     balance = 0
     for r, row in enumerate(rows, 2):
-        paint(r, body)
+        paint(r, stripes[(r - 2) % len(stripes)] if modern else body)
         formula(f"A{r}", "=ROW()-1", r - 1)
-        ws.cell(r, 2).value = date.fromisoformat(row["day"])
-        ws.cell(r, 2).number_format = ws.cell(1, 2).number_format if "y" in ws.cell(1, 2).number_format else "yyyy-mm-dd"
-        ws.cell(r, 3 if row["income"] else 4).value = row["amount"] / 100
+        ws.cell(r, 2).value = None if empty else date.fromisoformat(row["day"])
+        if modern and ws.cell(r, 2).number_format == r"yyyy\-mm\-dd":
+            ws.cell(r, 2).number_format = "yyyy-mm-dd"
+        elif not modern:
+            ws.cell(r, 2).number_format = ws.cell(1, 2).number_format if "y" in ws.cell(1, 2).number_format else "yyyy-mm-dd"
+        ws.cell(r, 3 if row["income"] else 4).value = None if empty else row["amount"] / 100
         balance += row["amount"] if row["income"] else -row["amount"]
         formula(f"E{r}", f"=ROUND(SUM(C$2:C{r})-SUM(D$2:D{r}),2)", balance / 100)
         text(r, 6, row["note"])
@@ -225,38 +290,66 @@ def build(template: Path | None, rows: list[dict]) -> bytes:
         for r in rows:
             if not r["income"]:
                 sums[r[key_]] = sums.get(r[key_], 0) + r["amount"]
-        names = [*base, *sorted(k for k in sums if k and k not in base)]
         L, A = (ws.cell(1, c).column_letter for c in (label, amount))
-        for c, s, st in ((label, "支出类型" if by == "G" else "凭证类型", head_side[0]), (amount, "支出", head_side[1])):
-            ws.cell(1, c).value = s
-            ws.cell(1, c)._style = copy(st)
+        if modern:
+            base = categories[L]
+        names = [*base, *sorted(k for k in sums if k and k not in base)]
+        if not modern:
+            for c, s, st in ((label, "支出类型" if by == "G" else "凭证类型", head_side[0]), (amount, "支出", head_side[1])):
+                ws.cell(1, c).value = s
+                ws.cell(1, c)._style = copy(st)
         for r, name in enumerate([*names, BLANK], 2):
             text(r, label, name)
-            f = (f'=ROUND(SUMPRODUCT(({by}$2:{by}${last}="")*(D$2:D${last}<>0),D$2:D${last}),2)' if name == BLANK
-                 else f"=ROUND(SUMIF({by}$2:{by}${last},{L}{r},D$2:D${last}),2)")
+            criterion = '""' if name == BLANK else f"{L}{r}"
+            f = f"=ROUND(SUMIF(${by}$2:${by}${last},{criterion},$D$2:$D${last}),2)"
             formula(f"{A}{r}", f, sums.get("" if name == BLANK else name, 0) / 100)
-            ws.cell(r, label)._style, ws.cell(r, amount)._style = copy(side[0]), copy(side[1])
             ws.row_dimensions[r].height = ws.row_dimensions[r].height or body[1]
         end = len(names) + 3
         ws.cell(end, label).value = "总计"
         formula(f"{A}{end}", f"=ROUND(SUM({A}2:{A}{end - 1}),2)", spent / 100)
-        ws.cell(end, label)._style, ws.cell(end, amount)._style = copy(side_foot[0]), copy(side_foot[1])
         ws.row_dimensions[end].height = ws.row_dimensions[end].height or body[1]
-        dv = DataValidation(type="list", formula1=f"${L}$2:${L}${len(names) + 1}", allow_blank=True)
+        old_end = len(base) + 3
+        for r in range(2, end + 1):
+            styles = side_foot if r == end else side
+            if modern:
+                src = old_end + r - end if r >= end - 1 else min(r, old_end - 2)
+                styles = summary_styles[L, src]
+            for c, fmt in zip((label, amount), styles):
+                ws.cell(r, c)._style = copy(fmt)
+        if modern:
+            for col in (L, A):
+                summary_rows[col, old_end - 1] = end - 1
+                summary_rows[col, old_end] = end
+        dv = DataValidation(type="list", allow_blank=True)
+        if modern:
+            dv = next((copy(d) for d in validations if d.type == "list" and by + "2" in d.sqref), dv)
+            dv.sqref = ""
+        dv.formula1 = f"${L}$2:${L}${len(names) + 1}"
         dv.add(f"{by}2:{by}{last}")
         ws.add_data_validation(dv)
-        ws.column_dimensions[L].width, ws.column_dimensions[A].width = 12.5, 13.5
+        if not modern:
+            ws.column_dimensions[L].width, ws.column_dimensions[A].width = 12.5, 13.5
+    if modern:
+        for d in validations:
+            if d.type != "list" and "C2" in d.sqref:
+                d.sqref = f"C2:D{last}"
+                ws.add_data_validation(d)
+        _resize_rules(ws, rules, old_total, total, summary_rows)
     for c in "GHJKMN":
         ws.column_dimensions[c].hidden = False
     ws.auto_filter.ref = f"A1:H{last}"
     ws.freeze_panes = "A2"
     ws.print_title_rows = "1:1"
-    ws.print_area = f"A1:N{max(total, len(TYPES) + 4, ws.max_row)}"
-    ws.page_setup.orientation, ws.page_setup.paperSize = "landscape", 9
-    ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
-    ws.sheet_properties.pageSetUpPr = type(ws.sheet_properties.pageSetUpPr or _fit())(fitToPage=True)
-    ws.print_options.horizontalCentered = True
-    ws.oddFooter.center.text = "第 &P 页 / 共 &N 页"
+    ws.print_area = f"A1:N{max(total, ws.max_row)}"
+    if modern:
+        if total > old_total or ws.max_row > old_total:
+            ws.page_setup.fitToHeight = 0
+    else:
+        ws.page_setup.orientation, ws.page_setup.paperSize = "landscape", 9
+        ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
+        ws.sheet_properties.pageSetUpPr = type(ws.sheet_properties.pageSetUpPr or _fit())(fitToPage=True)
+        ws.print_options.horizontalCentered = True
+        ws.oddFooter.center.text = "第 &P 页 / 共 &N 页"
     for v in ws.views.sheetView:
         for s in v.selection:
             s.activeCell = s.sqref = "A2"
@@ -274,7 +367,7 @@ def _fit():
     return PageSetupProperties()
 
 
-def _with_results(data: bytes, value: dict[str, float]) -> bytes:
+def _with_results(data: bytes, value: dict[str, float | None]) -> bytes:
     """Store each formula's result beside it; openpyxl leaves them empty."""
     out = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(data)) as z, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as w:
@@ -282,8 +375,15 @@ def _with_results(data: bytes, value: dict[str, float]) -> bytes:
             body = z.read(i)
             if i.filename == "xl/worksheets/sheet1.xml":
                 s = body.decode("utf-8")
+                def cached(match):
+                    tag = match[1] or match[3]
+                    result = value[match[2] or match[4]]
+                    if result is None:
+                        return tag.replace("<c ", '<c t="str" ', 1) + "<v></v>"
+                    return f"{tag}<v>{result!r}</v>"
+
                 s, n = re.subn(r'(<c r="([A-Z]+\d+)"[^>]*><f>[^<]*</f>)<v\s*/>|(<c r="([A-Z]+\d+)"[^>]*><f>[^<]*</f>)<v></v>',
-                               lambda m: f"{m.group(1) or m.group(3)}<v>{value[m.group(2) or m.group(4)]!r}</v>", s)
+                               cached, s)
                 if n != len(value):
                     raise RuntimeError(f"公式结果没写全：{n}/{len(value)}")
                 body = s.encode("utf-8")

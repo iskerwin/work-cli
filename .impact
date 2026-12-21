@@ -41,6 +41,13 @@ doc/doc/local.py -> doc/tests/test_local.py | 本地生成、预览和模板版�
 doc/doc/intake.py -> doc/tests/test_local.py | 合同来源和重复明细
 doc/doc/forms.py -> doc/tests/test_local.py | 金额、样式和验收留空项
 doc/doc/forms.py -> doc/completions/_doc | 规范化类型
+reimb/reimb/config.py -> reimb/tests/test_flow.py | 收件箱范围
+reimb/reimb/claims.py -> reimb/tests/test_flow.py | 配票和保留候选票
+reimb/reimb/home.py -> reimb/tests/test_flow.py | 票据路径与提交、归档状态
+reimb/reimb/home.py -> reimb/README.md | 报销目录与状态
+reimb/reimb/book.py -> reimb/tests/test_flow.py | 模板公式、校验和打印范围
+reimb/reimb/work.py -> reimb/tests/test_flow.py | 导入、配票和报销表更新
+reimb/reimb/book.py -> reimb/README.md | 报销表模板结构和使用方式
 reimb/reimb/cli.py -> reimb/README.md#命令
 reimb/reimb/cli.py -> reimb/tests/test_flow.py | 命令、Tab 和配票
 reimb/reimb/inspectors.py -> reimb/tests/test_flow.py | 配票候选、月度核对和模板
@@ -67,3 +74,14 @@ deck/deck/recipes.py -> deck/tests/test_usage.py | 验证本地任务步骤
 tools/usage.py -> deck/deck/usage.py | 同步独立安装的查询入口
 device/device/commands.py -> device/tests/test_usage.py | 项目简称和路径
 kb/kb/store.py -> kb/tests/test_usage.py | 尊重可见范围
+reimb/reimb/store.py -> reimb/tests/test_flow.py | 收票后保留收件箱目录
+reimb/reimb/review.py -> reimb/tests/test_flow.py | Excel 核对表读写和定额门槛
+reimb/reimb/review.py -> reimb/README.md | 核对操作与多张发票
+reimb/reimb/suggest.py -> reimb/tests/test_flow.py | 组合候选和可选本地模型
+reimb/reimb/suggest.py -> reimb/README.md | 候选范围和模型设置
+reimb/reimb/manual.py -> reimb/tests/test_manual.py | 人工分票、独立核对和归档
+reimb/reimb/manual.py -> reimb/README.md | 人工分票流程
+reimb/reimb/book.py -> reimb/tests/test_manual.py | 空表、样例清除和手填
+reimb/reimb/home.py -> reimb/tests/test_manual.py | 访达移动和状态目录
+reimb/reimb/cli.py -> reimb/tests/test_manual.py | 默认制表和定额分配
+reimb/reimb/invoice.py -> reimb/tests/test_manual.py | 发票命名

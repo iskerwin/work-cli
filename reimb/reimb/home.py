@@ -19,11 +19,11 @@ import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import invoice, store
+from . import config, invoice, store
 from .base import CLAIM, KINDS, QUOTA, file_sha, sha, state_dir, yuan
 from .config import Config
 
-POOL, PACKS, PAID = "待分配", "打包", "已报销"
+POOL, PACKS, SUBMITTED, PAID = "待分配", "打包", "已提交", "已报销"
 LEGACY = re.compile(r"^.+?_(20\d{4})_(定额报销|补贴替票|报销发票|费用报销)(?:（.*）)?$")
 MONTH = re.compile(r"20\d\d(?:0[1-9]|1[0-2])")
 INVOICE_EXT = (*invoice.TEXTUAL, *invoice.IMAGES)
@@ -51,11 +51,12 @@ class Problem:
 def place(rel: str) -> Place | None:
     """What a file's place in the home folder says it is used for."""
     parts = Path(rel.split("!")[0]).parts
-    if parts[0] == POOL:
-        return Place(POOL)
+    if parts[0] in (POOL, config.READY):
+        return Place(parts[0])
     paid = parts[0] == PAID
-    rest = parts[1:] if paid else parts
-    if paid and rest and re.fullmatch(r"20\d\d", rest[0]):
+    filed = parts[0] in (PAID, SUBMITTED, config.OPEN)
+    rest = parts[1:] if filed else parts
+    if filed and rest and re.fullmatch(r"20\d\d", rest[0]):
         rest = rest[1:]
     head = list(parts[:len(parts) - len(rest)])
     if not rest:
@@ -75,7 +76,17 @@ def key(month: str, kind: str) -> str:
 
 
 def folder_for(use: str, month: str = "") -> str:
-    return POOL if use == POOL else f"{month}/{use}"
+    if use in (POOL, config.READY):
+        return use
+    return f"{month}/{use}" if config.LEGACY else f"{config.OPEN}/{month}/{use}"
+
+
+def stem(day, seller, category, amount):
+    cash = f"{yuan(amount)}元"
+    if config.LEGACY:
+        return "发票金额" + cash
+    fields = [day.replace("-", ""), seller, category, cash]
+    return "_".join(re.sub(r"[/\\:\x00-\x1f]", "-", t.strip())[:30] for t in fields if t).lstrip(".")
 
 
 class Reader:
@@ -147,7 +158,7 @@ class State:
 
     def free(self) -> list[str]:
         """Collected, sound, neither used nor kept back."""
-        return [i for i, v in self.invoices.items() if v["use"] == POOL and not v.get("reserve") and sound(v)]
+        return [i for i, v in self.invoices.items() if v["use"] == (POOL if config.LEGACY else config.READY) and not v.get("reserve") and sound(v)]
 
     def expenses(self, month: str) -> int:
         return sum(r["amount"] for r in self.claims[month]["rows"] if not r["income"])
@@ -177,7 +188,7 @@ class State:
     def move(self, txn: store.Txn, id_: str, folder: str) -> None:
         inv = self.invoices[id_]
         target = self.home / folder
-        s = txn.stem(target, f"发票金额{yuan(inv['amount'])}元", [])
+        s = txn.stem(target, stem(inv["day"], inv.get("seller", ""), inv["category"], inv["amount"]), [])
         for n, f in enumerate(inv["files"]):
             ext = Path(f["path"]).suffix.lower().replace(".jpeg", ".jpg")
             dst = target / (s + ext)
@@ -212,7 +223,7 @@ def describe(id_: str, inv: dict) -> str:
 
 
 def new_invoice(doc: invoice.Doc, files: list[dict], use: str = POOL, month: str = "", origin: list[str] | None = None) -> dict:
-    return {"number": doc.number, "code": doc.code, "amount": doc.amount, "day": doc.day, "category": doc.category,
+    return {"number": doc.number, "code": doc.code, "amount": doc.amount, "day": doc.day, "category": doc.category, "seller": doc.seller,
             "issues": doc.issues, "use": use, "month": month, "files": files, "origin": origin or []}
 
 
@@ -264,11 +275,13 @@ def load(cfg: Config, chosen: dict | None = None) -> State:
     home = cfg.need()
     rec, origin = (chosen, "") if chosen is not None else store.find(home)
     st = State(cfg, home, rec, Reader(cfg))
+    if config.LEGACY and (home / config.OPEN).exists():
+        raise Stop("当前目录已使用人工分票，请关闭 REIMB_LEGACY")
     known = {f["path"]: (i, f) for i, v in st.invoices.items() for f in v["files"]}
     on_disk, zips, fresh = [], [], []
     for p in sorted(home.rglob("*")):
         rel = p.relative_to(home)
-        if any(x.startswith(".") for x in rel.parts) or not p.is_file():
+        if any(x.startswith(".") for x in rel.parts) or p.is_symlink() or not p.is_file():
             continue
         if p.suffix.lower() == ".zip":
             zips.append(p)
@@ -290,6 +303,7 @@ def load(cfg: Config, chosen: dict | None = None) -> State:
                 st.problems.append(Problem("changed", rel, "原件内容被改过", {st.invoices[id_]["month"]}))
     gone = {f["sha"]: (i, f) for path, (i, f) in known.items() if path not in present and "!" not in path}
 
+    moved = set()
     for p, rel in fresh:
         doc, digest = st.reader.file(p)
         if doc and doc.unseen and digest not in gone:
@@ -297,9 +311,12 @@ def load(cfg: Config, chosen: dict | None = None) -> State:
             continue
         if digest in gone:  # moved by hand: the records follow the file, its use stays
             id_, f = gone.pop(digest)
+            if not config.LEGACY:
+                moved.add(id_)
+                f["_old"] = f["path"]
             f.update(entry(home, p, digest))
             at, inv = place(rel), st.invoices[id_]
-            if (at.use, at.month) != (inv["use"], inv["month"]):
+            if config.LEGACY and (at.use, at.month) != (inv["use"], inv["month"]):
                 st.problems.append(Problem("changed", rel, f"被手工移过，记录里它用于 {inv['month']} {inv['use']}", {inv["month"], at.month}))
             continue
         if doc is None:
@@ -314,6 +331,34 @@ def load(cfg: Config, chosen: dict | None = None) -> State:
                 continue
         _adopt(st, doc, rel, entry(home, p, digest), digest)
 
+    for id_ in moved:
+        v = st.invoices[id_]
+        destinations = {(place(f["path"]).use, place(f["path"]).month) for f in v["files"]}
+        old_paths = [f.pop("_old", f["path"]) for f in v["files"]]
+        old_use = v["use"]
+        locked = key(v["month"], old_use) in st.packages or old_use == QUOTA
+        if len(destinations) != 1:
+            st.blocked = f"{ref(id_)} 同一张票的文件分散在不同目录，请放在一起"
+            continue
+        use, m = destinations.pop()
+        if (use, m) == (old_use, v["month"]) and not locked and all(
+                Path(f["path"]).parent == Path(old).parent for f, old in zip(v["files"], old_paths)):
+            continue
+        if locked or key(m, use) in st.packages or any(
+            Path(f["path"]).parent.as_posix() != folder_for(use, m) or Path(old).parts[0] in (PAID, SUBMITTED)
+            for f, old in zip(v["files"], old_paths)
+        ) or use not in (POOL, config.READY, CLAIM):
+            st.blocked = f"{ref(id_)} 不允许直接移到此目录，请放回 {old_paths[0]}"
+            continue
+        v.update(use=use, month=m)
+        v.pop("reserve", None)
+        for c in st.claims.values():
+            for r in c["rows"]:
+                if id_ in r["inv"]:
+                    r.update(inv=[], state="wait", basis="发票已移出")
+    if st.blocked:
+        st.problems.append(Problem("changed", "", st.blocked, set()))
+
     for id_, f in gone.values():
         v = st.invoices[id_]
         what = "还在 iCloud，没下载到本机" if (home / f["path"]).with_name(f".{Path(f['path']).name}.icloud").exists() else "原件不见了"
@@ -321,15 +366,22 @@ def load(cfg: Config, chosen: dict | None = None) -> State:
 
     for p in zips:  # the earlier tool's, and this one's
         _adopt_zip(st, p)
-    for v in st.invoices.values():  # paid without a ZIP is still paid
+    if not config.LEGACY:
+        from .manual import refresh
+        refresh(st)
+    for v in st.invoices.values():  # A filed invoice stays locked even without the ZIP.
         at = place(v["files"][0]["path"])
-        if at.paid and key(v["month"], v["use"]) not in st.packages:
+        submitted = v["files"][0]["path"].startswith(SUBMITTED + "/")
+        if (at.paid or submitted) and key(v["month"], v["use"]) not in st.packages:
             where = Path(v["files"][0]["path"]).parent.as_posix()
-            st.packages[key(v["month"], v["use"])] = {"file": at.legacy or where, "sha": "", "total": None, "manifest": None, "state": PAID_STATE, "at": ""}
+            st.packages[key(v["month"], v["use"])] = {"file": at.legacy or where, "sha": "", "total": None, "manifest": None, "state": HANDED if submitted else PAID_STATE, "at": ""}
     for k, pkg in st.packages.items():
         if not (home / pkg["file"]).exists():
             st.problems.append(Problem("package", pkg["file"], "打好的包不见了", {k.split("/")[0]}))
-    for p in sorted(home.glob(f"{MONTH_GLOB}/{CLAIM}/*报销.xlsx")) + sorted(home.glob(f"{PAID}/20*/{MONTH_GLOB}/{CLAIM}/*报销.xlsx")):
+    sheets = sorted(home.glob(f"{MONTH_GLOB}/{CLAIM}/*报销.xlsx"))
+    for folder in (PAID, SUBMITTED):
+        sheets.extend(sorted(home.glob(f"{folder}/20*/{MONTH_GLOB}/{CLAIM}/*报销.xlsx")))
+    for p in sheets:
         month = p.parent.parent.name
         if month not in st.claims:  # records lost: the sheet is the import, its rows are matched again
             rows = book.read(p).rows
@@ -374,7 +426,7 @@ def _adopt(st: State, doc: invoice.Doc, rel: str, file: dict, digest: str) -> No
         doc.amount = invoice.amount_in_name(Path(rel).name)
     old = st.invoices.get(id_)
     if not old:
-        issues = [] if doc.manual and doc.amount and at.use != POOL else doc.issues  # someone filed it by its name
+        issues = [] if doc.manual and doc.amount and at.use not in (POOL, config.READY) else doc.issues  # someone filed it by its name
         if at.paid or at.legacy:  # used under the rules of its day: counted as it was
             if doc.issues and not doc.manual and not at.paid:
                 st.problems.append(Problem("issue", rel, "；".join(doc.issues), {at.month}))
@@ -407,14 +459,14 @@ def _adopt_zip(st: State, p: Path) -> None:
     if not m or not (in_packs or at):
         return
     kind = QUOTA if m.group(2) in (QUOTA, "补贴替票") else CLAIM
-    paid = rel.startswith(PAID + "/")
+    state = {PAID: PAID_STATE, SUBMITTED: HANDED}.get(Path(rel).parts[0], UNKNOWN)
     k = key(m.group(1), kind)
     if k in st.packages:
         st.problems.append(Problem("package", rel, "同一个月有两个包，这个不在记录里，别交错", {m.group(1)}))
         return
     folder = p.with_suffix("") if p.with_suffix("").is_dir() else p.parent / p.stem
-    st.packages[k] = {"file": rel, "sha": file_sha(p), "total": None, "manifest": None, "state": PAID_STATE if paid else UNKNOWN, "at": ""}
-    if in_packs or folder.is_dir():
+    st.packages[k] = {"file": rel, "sha": file_sha(p), "total": None, "manifest": None, "state": state, "at": ""}
+    if in_packs or folder.is_dir() or Path(rel).parts[0] in (config.OPEN, SUBMITTED, PAID) and p.parent.name == m.group(1):
         return
     try:  # only the ZIP is left: its invoices still count against duplicates
         for name, data in zip_members(p):

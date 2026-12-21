@@ -51,6 +51,8 @@ class Work:
     ans: Answers
     lines: list[str] = field(default_factory=list)
     warn: list[str] = field(default_factory=list)
+    import_blocked: bool = False
+    cutoff: str = ""
     taken: list[Taken] = field(default_factory=list)
     before: dict[str, int] = field(default_factory=dict)  # 定额 total of each month touched
 
@@ -182,7 +184,7 @@ def bind(w: Work, month: str, row: dict, ids: list[str], basis: str) -> str:
     for i in ids:
         if no := take(w, i, f"{month} 报销表第 {row['line']} 行", basis, CLAIM, month):
             raise Stop(no)
-    row.update(inv=ids, basis=basis, state="done")
+    row.update(inv=ids, basis=basis, state="done", voucher=row["voucher"] or "发票")
     return ""
 
 
@@ -221,24 +223,18 @@ def match(w: Work, month: str, row: dict) -> None:
     mine, quota = candidates(st, month, row)
     also = rivals(st, month, row)
     near = [i for i in mine if _apart(row, st.invoices[i]) <= FAR]
-    if row["voucher"] == "发票" and near:
+    # A blank voucher is common in Ledger X. Require a unique date AND amount in that case.
+    if row["voucher"] in ("", "发票") and near:
         same_day = [i for i in mine + quota if _apart(row, st.invoices[i]) == 0]
-        if len(mine) == 1 and not quota and not also:
+        if row["voucher"] == "发票" and len(mine) == 1 and not quota and not also:
             row["basis"] = bind(w, month, row, mine, f"金额唯一相同，日期差 {_apart(row, st.invoices[mine[0]])} 天")
             row["basis"] = row["basis"] or f"金额唯一相同，日期差 {_apart(row, st.invoices[mine[0]])} 天"
             return
         if len(same_day) == 1 and same_day[0] in mine and not any(r["day"] == row["day"] for r in also):
             bind(w, month, row, same_day, "金额和日期都唯一相同")
             return
-    if ui.tty() and (mine or quota) and (month, row["line"]) not in w.ans.picks:
-        opts = sorted(mine, key=lambda i: _apart(row, st.invoices[i])) + quota
-        labels = [describe(i, st.invoices[i]) + (f"｜现在 {st.invoices[i]['month']} {QUOTA}" if i in quota else "") for i in opts]
-        n = ui.choose(f"{label(month, row)}，用哪张？", [*labels, "没有发票", "是收据"])
-        w.ans.picks[(month, row["line"])] = ["留"] if not n else ["无"] if n == len(opts) + 1 else ["收据"] if n == len(opts) + 2 else [opts[n - 1]]
-        match(w, month, row)
-        return
     if not mine and not quota:
-        row["basis"] = "没有同额的发票" if row["voucher"] == "发票" else "没写凭证类型"
+        row["basis"] = "没有同额的发票"
     elif not mine:
         row["basis"] = "没有空闲的同额发票；" + "、".join(f"{ref(i)} 在 {st.invoices[i]['month']} {QUOTA}" for i in quota) + "，只有金额相同，没有自动调"
     else:
@@ -276,6 +272,10 @@ def pool(st: State) -> list[cover.Item]:
     return [(i, st.invoices[i]["amount"]) for i in ids]
 
 
+def pending(st: State):
+    return [(m, r) for m, r in _rows(st) if not st.claims[m].get("legacy") and r["state"] == "wait"]
+
+
 def refill(w: Work) -> None:
     """Make up each month an invoice was taken from with invoices nobody uses; other months are left as they are."""
     st = w.st
@@ -289,7 +289,7 @@ def refill(w: Work) -> None:
             continue
         need = st.cfg.amount - left
         add = []
-        if need > 0:
+        if need > 0 and not pending(st):
             free = pool(st)
             add = cover.least(free, need) or free
             for i, _ in add:

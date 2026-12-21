@@ -19,7 +19,7 @@ from difflib import SequenceMatcher
 
 from .base import cents, yuan
 
-VERSION = 3  # part of the cache key: raise it when reading changes
+VERSION = 4  # part of the cache key: raise it when reading changes
 TEXTUAL = (".pdf", ".ofd", ".xml")
 IMAGES = (".png", ".jpg", ".jpeg")
 NAMED = re.compile(r"发票金额\s*([\d,]+(?:\.\d{1,2})?)\s*元")
@@ -40,6 +40,7 @@ class Doc:
     amount: int | None = None
     day: str = ""
     category: str = ""
+    seller: str = ""
     issues: list[str] = field(default_factory=list)  # any one keeps it from being collected without a person
     manual: bool = False  # nothing but a person's word for it (an unreadable file)
     wrong_buyer: bool = False  # never collected
@@ -139,6 +140,8 @@ def from_text(text: str, company: str, tax_id: str) -> Doc:
     if m := service or re.search(r"(\d{4})年(\d{1,2})月(\d{1,2})日", flat):
         d.day = f"{m.group(1)}-{int(m.group(2)):02d}-{int(m.group(3)):02d}"
     d.category = category(flat, flat[:150])
+    if seller := re.search(r"(?:销售方名称|销方名称|销售方[: ]+名称)[: ]+([^ :]{2,40})", flat):
+        d.seller = seller.group(1)
     tight = plain(flat)
     d.wrong_buyer = plain(company) not in tight or plain(tax_id) not in tight
     return _check(d)
@@ -167,6 +170,7 @@ def from_xml(data: bytes, company: str, tax_id: str) -> Doc | None:
     if m := re.match(r"(\d{4})\D?(\d{2})\D?(\d{2})", get("issuetime", "requesttime", "kprq")):
         d.day = "-".join(m.groups())
     d.category = category(get("itemname", "xmmc"))
+    d.seller = get("sellername", "xsfmc")
     d.wrong_buyer = plain(get("buyername", "gmfmc")) != plain(company) or plain(get("buyeridnum", "gmfnsrsbh")).upper() != plain(tax_id)
     return _check(d)
 

@@ -11,10 +11,11 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import book, claims, config, cover, invoice
-from .base import CLAIM, KINDS, QUOTA, Stop, file_sha, last_month, now, sha, tilde, yuan
+from . import book, claims, config, cover, invoice, ui
+from .base import CLAIM, KINDS, QUOTA, Stop, file_sha, last_month, month_of, now, sha, tilde, today, yuan
 from .claims import Work
-from .home import (HANDED, INVOICE_EXT, MONTH, NOT_YET, PACKS, PAID, PAID_STATE, POOL, STATE_NAME, UNKNOWN, State, describe,
+from .home import stem as invoice_stem
+from .home import (HANDED, INVOICE_EXT, MONTH, NOT_YET, PACKS, PAID, PAID_STATE, SUBMITTED, POOL, STATE_NAME, UNKNOWN, State, describe,
                    find, key, new_invoice, place, ref, same_as_zip, zip_members)
 
 BIG = 50000  # an invoice this large going into 定额报销 is pointed out
@@ -41,7 +42,7 @@ class Found:
         return f"{p.name}/{name}" if data is not None else tilde(p)
 
 
-SKIP_DIRS = re.compile(r"^(?:归档.*|.*archive|已报销|node_modules|打包|发票库|.*\.(?:app|photoslibrary|bundle|xcodeproj))$", re.I)
+SKIP_DIRS = re.compile(r"^(?:归档.*|.*archive|已报销|已提交|node_modules|打包|发票库|.*\.(?:app|photoslibrary|bundle|xcodeproj))$", re.I)
 PROJECT = {".git", "AGENTS.md", "package.json", "pyproject.toml", "Package.swift"}
 
 
@@ -66,7 +67,7 @@ def walk(root: Path, deep: bool, home: Path | None, given: bool, depth: int = 0)
 def scan(st: State, extra: list[Path], accept: dict[str, int | None] | None = None) -> list[Found]:
     """Every invoice in the sources (or only in `extra`, when given), and what can be done with each."""
     cfg, accept = st.cfg, accept or {}
-    roots = [(p, True, True) for p in extra] or [*((p, deep, False) for p, deep in config.sources(cfg) if p.is_dir()), (st.home, False, False)]
+    roots = [(p, True, True) for p in extra] or [(p, deep, False) for p, deep in config.sources(cfg) if p.is_dir()]
     files: dict[Path, None] = {}
     for root, deep, given in roots:
         root = root.expanduser().resolve()
@@ -181,7 +182,7 @@ def collect(w: Work, found: list[Found]) -> None:
             first = st.home / st.invoices[id_]["files"][0]["path"]
             folder, stem = first.parent, first.stem
         else:
-            stem = w.txn.stem(folder, f"发票金额{yuan(cash)}元", [])
+            stem = w.txn.stem(folder, invoice_stem(f.doc.day, f.doc.seller, f.doc.category, cash), [])
         entries = []
         for p, name, digest, data in f.files:
             dst = folder / (stem + Path(name).suffix.lower().replace(".jpeg", ".jpg"))
@@ -204,22 +205,111 @@ def collect(w: Work, found: list[Found]) -> None:
 # ── import ──
 
 
-def bring(w: Work, src: Path, month: str | None, again_ok: bool) -> str:
+def _legacy_overlap(st: State, month: str, claim: dict, rows: list[dict]) -> tuple[str, str]:
+    """Old exports often have different notes. Compare amounts, directions and dates, not just folder names."""
+    folder = st.home / claim["source"]
+    paths = [folder / f"{month}报销.xlsx"]
+    if folder.is_relative_to(st.home / PAID):
+        paths.append(st.home / SUBMITTED / folder.relative_to(st.home / PAID) / f"{month}报销.xlsx")
+    path = next((p for p in paths if p.is_file()), None)
+    if not path:
+        if any(book.row_month(r) == month for r in rows):
+            return f"{month} 已有旧报销记录，找不到原表核对", ""
+        return "", ""
+    old = book.read(path).rows
+
+    def keys(items):
+        return Counter((r["day"], r["income"], r["amount"]) for r in items)
+
+    common = keys(rows) & keys(old)
+    if not common:
+        return "", ""
+    exact = (Counter(map(book.identity, rows)) & Counter(map(book.identity, old))).total()
+    issue = f"与 {month} 旧表有 {common.total()} 行日期、收支方向和金额相同，含 {exact} 行备注也相同"
+    # Suggest a cutoff only at a unique day boundary. A matching subtotal is not proof of payment.
+    ordered = sorted(rows, key=lambda r: r["day"])
+    previous = book.Sheet(old)
+    target = (previous.received, previous.spent)
+    received = spent = 0
+    cuts = []
+    for i, r in enumerate(ordered[:-1], 1):
+        if r["income"]:
+            received += r["amount"]
+        else:
+            spent += r["amount"]
+        if (received, spent) == target and r["day"] != ordered[i]["day"]:
+            cuts.append(i)
+    if len(cuts) == 1:
+        i = cuts[0]
+        rest = book.Sheet(ordered[i:])
+        if not keys(rest.rows) & keys(old):
+            issue += (f"\n旧表  前 {i} 行收支合计相同，需核对"
+                      f"\n余下  {len(rest.rows)} 行，支出 {yuan(rest.spent)} 元"
+                      f"\n只补交余下明细时，在原命令加 --from-date {rest.rows[0]['day']} -n 预览"
+                      "\n整表重交请先确认财务如何处理上次提交，暂未替换旧表")
+            if common.total() >= 2 and common.total() * 2 >= i:
+                return issue, rest.rows[0]["day"]
+    return issue, ""
+
+
+def bring(w: Work, src: Path, month: str | None, again_ok: bool, *, preview: bool = False, from_date: str | None = None) -> str:
     """Import a sheet; the month. Rows already imported keep their invoices, whatever file they come from."""
     st = w.st
     sheet = book.read(src)
-    month = month or book.guess_month(src, sheet.rows)
+    span = month and "-" in month
+    count = len(sheet.rows)
+    if span:
+        first, month = month.split("-")
+        sheet.rows = [r for r in sheet.rows if first <= book.row_month(r) <= month]
+        if not sheet.rows:
+            raise Stop(f"{first} 至 {month} 没有报销明细，未导入")
+    if from_date:
+        sheet.rows = [r for r in sheet.rows if r["day"] >= from_date]
+        if not sheet.rows:
+            raise Stop(f"所选范围内从 {from_date} 起没有明细，未导入")
+    # A plain terminal import may propose a single cutoff. An unattended write
+    # must never infer consent to drop rows from a matching subtotal.
+    overlaps = [] if again_ok else [
+        _legacy_overlap(st, m, c, sheet.rows) for m, c in st.claims.items() if c.get("legacy")
+    ]
+    overlaps = [(issue, day) for issue, day in overlaps if issue]
+    if not month and not from_date and len(overlaps) == 1 and overlaps[0][1] and (preview or ui.tty()):
+        w.cutoff = from_date = overlaps[0][1]
+        sheet.rows = [r for r in sheet.rows if r["day"] >= from_date]
+        w.lines.append(f"请核对  前 {count - len(sheet.rows)} 行收支合计与旧表相同，拟从 {from_date} 起导入，旧表不动")
+        overlaps.clear()
+    month = month or (max(map(book.row_month, sheet.rows)) if from_date else book.guess_month(src, sheet.rows))
+    dates = [r["day"] for r in sheet.rows]
+    cross = min(dates)[:7] != max(dates)[:7]
+    if not w.cutoff and (cross or span or from_date):
+        w.lines.append(f"日期 {min(dates)} 至 {max(dates)}，合并到 {month}，选中 {len(dates)}/{count} 行")
+
     old = st.claims.get(month)
     k = key(month, CLAIM)
     if old and old.get("legacy"):
         raise Stop(f"{month} 的{CLAIM}是旧工具整理的（{old['source']}），已经在册，不再导入")
     if not again_ok:
+        for issue, _ in overlaps:
+            msg = f"未导入  可能重复报销\n{issue}"
+            if not preview:
+                raise Stop(msg)
+            w.import_blocked = True
+            w.warn.append(msg)
         for m, c in st.claims.items():
             if m != month and (same := Counter(map(book.identity, c["rows"])) & Counter(map(book.identity, sheet.rows))):
                 r = next(iter(same))
                 raise Stop(f"有 {same.total()} 行和 {m} 的报销表完全相同（如 {r[0]} {r[3]} {yuan(r[1])} 元），可能重复报销。"
                            f"\n月份写错就改 --month；确实是两笔就加 --repeat-ok")
     before = old["rows"] if old else []
+    # A range selects rows from the source, not permission to erase another period.
+    if before:
+        if from_date and any(r["day"] < from_date for r in before):
+            raise Stop(f"{month} 的原表包含起始日期之前的明细，未覆盖原表")
+        prior = {book.row_month(r) for r in before}
+        current = {book.row_month(r) for r in sheet.rows}
+        if (span or cross or len(prior) > 1) and prior - current:
+            missing = "、".join(sorted(prior - current))
+            raise Stop(f"{month} 的原表还包含 {missing} 的明细，请核对导入范围，未覆盖原表")
     was: dict[tuple, list[dict]] = {}
     for r in before:
         was.setdefault(book.identity(r), []).append(r)
@@ -250,7 +340,17 @@ def bring(w: Work, src: Path, month: str | None, again_ok: bool) -> str:
     changed = not old or book.rows_hash(rows) != book.rows_hash(before)
     waiting = any(r["state"] == "wait" for r in rows)
     edited = old and not ((b := st.home / old["book"]).exists() and file_sha(b) == old["sha"])
-    if not changed and not waiting and not edited:
+    template = st.home / config.TEMPLATE
+    refresh = old and template.is_file() and old.get("template_sha") != file_sha(template)
+    if refresh and not changed and not edited:
+        if k in st.packages:
+            w.lines.append(f"{month} 已打包，保留原报销表和配票")
+            return month
+        w.lines.append(f"{month} 按当前报销模板重新生成，保留已配票据")
+        if not waiting and not w.ans.picks:
+            write_book(w, month, refresh=True)
+            return month
+    elif not changed and not waiting and not edited:
         w.lines.append(f"{month} 已经导入过，内容没有变化")
         return month
     if k in st.packages and (changed or edited):
@@ -264,7 +364,7 @@ def bring(w: Work, src: Path, month: str | None, again_ok: bool) -> str:
                 st.invoices[i].update(use=POOL, month="")
                 w.lines.append(f"↩ {describe(i, st.invoices[i])}：原来的行没有了，退回{POOL}")
     target = f"{month}/{CLAIM}/{month}报销.xlsx"
-    st.claims[month] = {"rows": rows, "book": old["book"] if old else target, "sha": old["sha"] if old else "", "source": src.name, "at": now()}
+    st.claims[month] = {**({"review": old["review"]} if old and "review" in old else {}), "rows": rows, "book": old["book"] if old else target, "sha": old["sha"] if old else "", "source": src.name, "at": now()}
     for (m, line), v in list(w.ans.picks.items()):
         if not m:
             w.ans.picks[month, line] = w.ans.picks.pop((m, line))
@@ -293,19 +393,22 @@ def release(w: Work, month: str, r: dict) -> None:
     r.update(inv=[], basis="", state="wait")
 
 
-def write_book(w: Work, month: str) -> None:
+def write_book(w: Work, month: str, *, refresh: bool = False) -> None:
     """The month's sheet in its folder, unless the file there is the one made from these rows."""
     st, c = w.st, w.st.claims[month]
     want = book.rows_hash(c["rows"])
     dst = st.home / c["book"]
-    if c.get("made") == want and dst.exists() and file_sha(dst) == c["sha"]:
+    if not refresh and c.get("made") == want and dst.exists() and file_sha(dst) == c["sha"]:
         return
     template = st.home / config.TEMPLATE
-    data = book.build(template if template.exists() else None, c["rows"])
+    digest = file_sha(template) if template.is_file() else ""
+    data = book.build(template if digest else None, c["rows"])
+    if digest and file_sha(template) != digest:
+        raise Stop("生成时模板发生变化，请重新导入")
     if dst.exists():
         w.txn.aside(dst)
     w.txn.put(lambda: data, dst)
-    c.update(sha=sha(data), made=want)
+    c.update(sha=sha(data), made=want, template_sha=digest)
 
 
 def rows_report(w: Work, month: str) -> list[str]:
@@ -346,6 +449,11 @@ def unreserve(w: Work, number: str) -> None:
         w.lines.append(f"◇ {describe(id_, w.st.invoices[id_])}：取消预留")
 
 
+def sort_until(st: State) -> str:
+    current = month_of(today())
+    return current if current in st.claims and not st.claims[current].get("legacy") else last_month()
+
+
 def target_months(st: State, first: str | None, until: str) -> list[str]:
     return [m for m in st.quota_months(until, first) if st.quota_open(m)] if st.cfg.amount else []
 
@@ -355,7 +463,7 @@ def sheet_due(st: State, month: str) -> bool:
     return month not in st.claims and month not in st.rec["no_claims"]
 
 
-def fill(w: Work, months: list[str]) -> None:
+def fill(w: Work, months: list[str], *, details: bool = True) -> None:
     st = w.st
     items = claims.pool(st)
     needs = [st.cfg.amount - st.total(QUOTA, m) for m in months]
@@ -369,6 +477,8 @@ def fill(w: Work, months: list[str]) -> None:
         w.lines.append(f"{m} {QUOTA}：" + (f"原有 {yuan(had)} 元，" if had else "") + f"加 {len(chosen)} 张，合计 {yuan(total)} 元"
                        + (f"（超 {yuan(total - st.cfg.amount)}）" if total > st.cfg.amount else ""))
         for i, c in chosen:
+            if not details and c < BIG:
+                continue
             w.lines.append(f"  + {describe(i, st.invoices[i])}" + ("  ← 大额，确认不是要实报的" if c >= BIG else ""))
 
 
@@ -383,7 +493,7 @@ def gaps(st: State, months: list[str]) -> list[str]:
         lack = st.cfg.amount - have
         use = min(spare, lack)
         spare -= use
-        out.append(f"{m} {QUOTA}已有 {yuan(have)} 元" + (f"，{POOL}可用 {yuan(use)} 元" if use else "")
+        out.append(f"{m} {QUOTA}已有 {yuan(have)} 元" + (f"，{POOL if config.LEGACY else config.READY}可用 {yuan(use)} 元" if use else "")
                    + (f"，还差 {yuan(lack - use)} 元的票" if lack > use else "，可以凑够：reimb sort"))
     return out
 
@@ -393,7 +503,8 @@ def gaps(st: State, months: list[str]) -> list[str]:
 
 def blockers(st: State, month: str, kind: str) -> list[str]:
     """Why the month's 定额报销 or 费用报销 may not be handed in yet."""
-    out = [f"{p.text}：{p.path}" for p in st.problems if month in p.months and p.code != "package"]
+    skip = {"package", "statement"} if kind == QUOTA and not config.LEGACY else {"package"}
+    out = [f"{p.text}：{p.path}" for p in st.problems if month in p.months and p.code not in skip]
     ids = st.used_for(kind, month)
     for i in ids:
         for f in st.invoices[i]["files"]:
@@ -490,7 +601,7 @@ def pack(w: Work, month: str | None, kinds: tuple[str, ...]) -> None:
         name = f"{st.cfg.person}_{m}_{kind}（{yuan(worth(st, m, kind))}元）"
         items = contents(st, m, kind)
         data = make_zip(name, items)
-        dst = st.home / PACKS / f"{name}.zip"
+        dst = (st.home / PACKS if config.LEGACY else st.home / config.OPEN / m) / f"{name}.zip"
         if dst.exists():
             w.warn.append(f"{m} {kind}：{PACKS}/ 里有一个不在记录里的同名包，先移开")
             continue
@@ -530,6 +641,9 @@ def mark(w: Work, month: str, kinds: tuple[str, ...], state: str) -> None:
         if pkg["state"] != state:
             w.lines.append(f"{month} {kind}：{STATE_NAME[pkg['state']]} → {STATE_NAME[state]}")
             w.txn.notes.append(f"{month} {kind} {STATE_NAME[state]}")
+            if not config.LEGACY:
+                from .manual import relocate
+                relocate(w, month, kind, pkg, state)
             pkg["state"] = state
     if not hit:
         raise Stop(f"{month} 没有未归档的包")
@@ -564,20 +678,34 @@ def archive(w: Work, month: str, kinds: tuple[str, ...]) -> None:
         pkg = st.packages[key(month, kind)]
         zipped = st.home / pkg["file"]
         dst = top / (PACKS if zipped.parent == st.home / PACKS else "") / zipped.name
-        go(zipped, dst)
+        if not zipped.is_dir():  # A legacy folder without a ZIP is filed one original at a time.
+            go(zipped, dst)
         pkg.update(file=dst.relative_to(st.home).as_posix(), state=PAID_STATE, paid_at=now())
         for i in st.used_for(kind, month):
             for f in st.invoices[i]["files"]:
+                if f["path"].startswith(zipped.relative_to(st.home).as_posix() + "!"):
+                    f["path"] = pkg["file"] + "!" + f["path"].split("!", 1)[1]
+                    continue
                 src = Path(f["path"])
                 legacy = place(f["path"]).legacy
-                to = Path(PAID, month[:4], month) / (src if legacy else Path(*src.parts[1:]))
-                go(st.home / src, st.home / to)
-                f["path"] = to.as_posix()
+                if src.parts[0] == SUBMITTED:
+                    src = src.relative_to(SUBMITTED)
+                    if src.parts[:2] == (month[:4], month):
+                        src = src.relative_to(month[:4])
+                to = top / (src if legacy else Path(kind) / src.name)
+                go(st.home / f["path"], to)
+                f["path"] = to.relative_to(st.home).as_posix()
         c = st.claims.get(month)
+        if kind == CLAIM and c and c.get("legacy"):
+            folder = Path(c["source"])
+            old_sheet = st.home / folder / f"{month}报销.xlsx"
+            dest = top / folder.name
+            go(old_sheet, dest / old_sheet.name)
+            c["source"] = dest.relative_to(st.home).as_posix()
         if kind == CLAIM and c and c["book"]:
-            to = Path(PAID, month[:4], c["book"])
-            go(st.home / c["book"], st.home / to)
-            c["book"] = to.as_posix()
+            to = top / CLAIM / Path(c["book"]).name
+            go(st.home / c["book"], to)
+            c["book"] = to.relative_to(st.home).as_posix()
         w.lines.append(f"{month} {kind} {yuan(worth(st, month, kind))} 元 → {PAID}/{month[:4]}/{month}/（锁定，以后一直参与查重）")
 
 
@@ -626,19 +754,26 @@ def next_step(st: State, found: list[Found]) -> str:
         return "reimb check"
     if any(f.kind in ("new", "format") for f in found):
         return "reimb collect"
+    if not config.LEGACY:
+        if st.problems:
+            return "reimb check"
+        if st.free():
+            return "reimb sort"
+        return "在访达将待分配的票移到费用报销或可分配"
     if any(p.code in ("changed", "missing", "package") for p in st.problems):
         return "reimb check"
+    if claims.pending(st):
+        return "reimb sort（读取核对表并补配实报）"
     to_import = f"reimb import <{last_month()} 的报销单.xlsx>"
-    if sheet_due(st, last_month()):  # before 凑定额, which would use up invoices its rows need
+    until = sort_until(st)
+    if sheet_due(st, until):  # before 凑定额, which would use up invoices its rows need
         return to_import
-    months = target_months(st, None, last_month())
+    months = target_months(st, None, until)
     if any(cover.plan(claims.pool(st), [st.cfg.amount - st.total(QUOTA, m) for m in months])):
         return "reimb sort"
     for m, kind in pack_months(st, None, KINDS):
         if key(m, kind) not in st.packages and not blockers(st, m, kind):
             return f"reimb pack {m}"
-    if any(r["state"] == "wait" for c in st.claims.values() for r in c["rows"]):
-        return "reimb check --missing"
     handed = sorted(k for k, p in st.packages.items() if p["state"] == HANDED)
     if handed:
         return f"财务付款后 reimb archive {handed[0][:6]}"
