@@ -1,4 +1,4 @@
-"""每个工具都带的同一份测试：确认和退出码按 confirm.py 的约定。由 tools/sync_usage.py 从 tools/test_confirm.py 同步，不要在工具里改。"""
+"""每个工具都带的同一份测试：确认和退出码按 confirm.py 的约定。由 tools/sync_usage.py 从 tools/test_confirm.py 同步，不要在工具里改。用 capfd：有的工具 conftest 自动用了它，不能再用 capsys。"""
 # @internal
 import builtins
 import importlib
@@ -32,7 +32,7 @@ def test_codes_are_the_shared_ones():
     ({}, True, "n", False, 3, confirm.DECLINED),
     ({}, True, "", False, 3, confirm.DECLINED),
 ])
-def test_one_question_and_one_exit_code(monkeypatch, capsys, kw, terminal, said, go, code, shown):
+def test_one_question_and_one_exit_code(monkeypatch, capfd, kw, terminal, said, go, code, shown):
     def answer(prompt=""):
         assert said is not None, "这里不该提问"
         assert prompt.endswith("？[y/N]：")
@@ -42,7 +42,7 @@ def test_one_question_and_one_exit_code(monkeypatch, capsys, kw, terminal, said,
     assert confirm.agree(a, "执行以上改动？", terminal) is go
     if code is not None:
         assert confirm.stopped(a) == code
-    out = "".join(capsys.readouterr())
+    out = "".join(capfd.readouterr())
     assert (shown in out) if shown else ("没有执行" not in out and "仅预览" not in out)
 
 
