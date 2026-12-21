@@ -49,12 +49,13 @@ def cmd_new(a: argparse.Namespace) -> int:
                 raise ValueError(f"已存在 {out}，请更换名称")
             a.details = {"来源": str(src), "目标": str(out)}
             print(f"新建  {src} → {out}（保留全部内容和备注）")
-            if confirm.go(a):
-                content = src.read_bytes()
-                out.parent.mkdir(parents=True, exist_ok=True)
-                with out.open("xb") as dest:
-                    dest.write(content)
-                a.executed = True
+            if not confirm.go(a):
+                return confirm.stopped(a)
+            content = src.read_bytes()
+            out.parent.mkdir(parents=True, exist_ok=True)
+            with out.open("xb") as dest:
+                dest.write(content)
+            a.executed = True
             return 0
         except (OSError, ValueError, zipfile.BadZipFile) as e:
             print(f"无法复制文稿：{e}", file=sys.stderr)
@@ -108,8 +109,10 @@ def cmd_harvest(a: argparse.Namespace) -> int:
         print(f"  ? {src.name}：{q}")
     a.details = {"版本": edition.project.name, "成品": [{"来源": str(i.src), "目标": str(i.dst)} for i in h.items],
                  "待核": [{"来源": str(src), "原因": q} for src, q in h.asks], "模型": a.model}
-    if not h.items or not confirm.go(a, f"放进 Work（{len(h.items)} 个，起草模型 {a.model}）"):
+    if not h.items:
         return 0
+    if not confirm.go(a, f"放进 Work（{len(h.items)} 个，起草模型 {a.model}）"):
+        return confirm.stopped(a)
     out = common.output_dir(common.output_base(), "tidy-harvest")
     plan = harvest.write(out, h)
     (out / "task").write_text(f"{target}\t{edition.project}", encoding="utf-8")
@@ -160,7 +163,7 @@ def undo(a):
     a.details = {"编号": run.id}
     print(f"撤销  {run.label()}")
     if not confirm.go(a, f"撤销 {run.label()}"):
-        return 0
+        return confirm.stopped(a)
     skipped = common.undo(run.log)
     a.executed = True
     for path, why in skipped:
@@ -180,7 +183,7 @@ def cmd_build(a: argparse.Namespace) -> int:
         return 2
     print(f"课程  {a.course}    输出  {a.out or '默认成品目录'}")
     if not confirm.go(a, "构建课件"):
-        return 0
+        return confirm.stopped(a)
     out = a.out.expanduser().resolve() if a.out else common.output_dir(common.output_base().parent / "immersive-decks", a.course)
     a.details = {"课程": a.course, "目录": str(out)}
     a.executed = True

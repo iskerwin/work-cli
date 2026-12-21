@@ -1,11 +1,12 @@
-"""One way for every command that changes files: show what will change, then ask 「执行？」 in a terminal.
-`--yes` does it without asking (scripts, agents); `--dry-run` only shows it. Outside a terminal and without
---yes nothing is written, so an agent or a job never waits on a question nobody sees."""
+"""-y / -n flags for every command that changes files. The question itself, its messages and the exit codes are
+the shared ones in deck/confirm.py (synced from tools/confirm.py): show what will change, ask 「执行？」 in a terminal,
+`--yes` does it without asking, `--dry-run` only shows it, and outside a terminal without --yes nothing is written."""
 
 from __future__ import annotations
 
 import argparse
 
+from .. import confirm
 from . import hint
 
 
@@ -16,19 +17,9 @@ def add_flags(p: argparse.ArgumentParser) -> None:
 
 def go(a: argparse.Namespace, what: str = "执行") -> bool:
     """Whether to go ahead, after the preview has been printed."""
-    if getattr(a, "dry_run", False):
-        print("（只看，没执行）")
-        return False
-    if getattr(a, "yes", False):
-        return True
-    if not hint.terminal():
-        print("没执行：不在终端里，要执行加 -y")
-        return False
-    try:
-        answer = input(f"{what}？[y/N] ").strip().lower()
-    except EOFError:
-        answer = ""
-    if answer in ("y", "yes", "是"):
-        return True
-    print("没执行")
-    return False
+    return confirm.agree(a, what, hint.terminal())
+
+
+def stopped(a: argparse.Namespace) -> int:
+    """Exit code when nothing was done: 0 for --dry-run, 3 when it was not confirmed."""
+    return confirm.stopped(a)

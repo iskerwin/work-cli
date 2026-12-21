@@ -15,7 +15,7 @@ from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
-from . import book, manual, review, inspectors, claims, config, cover, daily, store, ui, work
+from . import book, confirm, manual, review, inspectors, claims, config, cover, daily, store, ui, work
 from .base import month_of, today, CLAIM, KINDS, QUOTA, Stop, now, tilde, yuan
 from .claims import Answers, Work
 from .home import HANDED, MONTH, NOT_YET, PAID_STATE, STATE_NAME, State, describe, load, ref
@@ -28,25 +28,35 @@ ONLY = {"定额": (QUOTA,), "费用": (CLAIM,)}
 
 
 def confirmed(a: argparse.Namespace, what: str, more: str = "") -> str:
-    """y to go ahead, empty not to, or what else the user typed when `more` is offered."""
+    """y to go ahead, empty not to, or what else the user typed when `more` is offered.
+    The rules and messages are confirm.py's, shared by every tool; `stopped` gives the exit code when it is empty."""
     if a.dry_run:
         if getattr(a, "cmd", None) == "import":
             print("仅预览，未导入" if a.import_blocked else "仅预览，未导入。确认范围无误后，去掉 -n 或 --dry-run 再运行")
         else:
-            print("（只看，没执行）")
+            print(confirm.PREVIEW)
         return ""
+    if not more:
+        return "y" if confirm.agree(a, what, ui.tty()) else ""
     if a.yes:
         return "y"
-    if not ui.tty():
-        print("没执行：不在终端里，要执行加 -y")
+    if getattr(a, "json", False) or not ui.tty():
+        print(confirm.NO_TERMINAL, file=sys.stderr)
         return ""
     said = ui.ask(f"{what}？[y/N{more}]")
     if ui.yes(said):
         return "y"
-    if more and said and said.lower() not in ("n", "no", "否"):
+    if said and said.lower() not in ("n", "no", "否"):
         return said
-    print("没执行")
+    print(confirm.DECLINED, file=sys.stderr)
     return ""
+
+
+def stopped(a: argparse.Namespace, pending: bool = False) -> int:
+    """Exit code when nothing was written: 0 for -n (1 when something waits on the user), 3 otherwise."""
+    if a.dry_run:
+        return int(pending)
+    return confirm.NOT_RUN
 
 
 def write(a: argparse.Namespace, what: str, plan, ans: Answers | None = None, more: str = "", typed=None, strict: bool = False,
@@ -98,8 +108,8 @@ def write(a: argparse.Namespace, what: str, plan, ans: Answers | None = None, mo
                         say_next(load(cfg), [])
                 return int(strict and bool(w.warn))
             go = confirmed(a, f"确认只导入 {w.cutoff} 起的明细" if w.cutoff else what, "" if w.cutoff else more)
-            if not go:  # previewed or declined: what was held back still counts, as when there is nothing to write
-                return int(strict and bool(w.warn))
+            if not go:  # previewed or not confirmed: -n still reports what is held back, otherwise 3
+                return stopped(a, strict and bool(w.warn))
             if go == "y":
                 break
             try:
@@ -294,7 +304,7 @@ def save(a: argparse.Namespace, old: config.Config, new: config.Config, say: str
         return 0
     print(say)
     if confirmed(a, "保存") != "y":
-        return 0
+        return stopped(a)
     config.save(new)
     a.executed = True
     print("✓ 已保存")
@@ -323,7 +333,7 @@ def cmd_config(a: argparse.Namespace) -> int:
     if job and not why:
         print(say)
         if confirmed(a, "保存") != "y":
-            return 0
+            return stopped(a)
         daily.install(new.reminder)
         config.save(new)
         a.executed = True
@@ -396,12 +406,13 @@ def cmd_format(a: argparse.Namespace) -> int:
     a.data = {"文件": str(dst), "行数": len(sheet.rows), "模板": str(template or "内置")}
     print(f"格式化  {len(sheet.rows)} 行，支出 {yuan(sheet.spent)} 元" if src else "空表  保留公式和下拉选项")
     print(f"另存  {tilde(dst)}")
-    if confirmed(a, "保存") == "y":
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        with dst.open("xb") as f:
-            f.write(data)
-        a.executed = True
-        print("✓ 已保存")
+    if confirmed(a, "保存") != "y":
+        return stopped(a)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    with dst.open("xb") as f:
+        f.write(data)
+    a.executed = True
+    print("✓ 已保存")
     return 0
 
 
@@ -419,12 +430,13 @@ def legacy_format(a: argparse.Namespace) -> int:
     a.data = {"文件": str(dst), "行数": len(sheet.rows), "模板": str(template or "内置")}
     print(f"格式化  {len(sheet.rows)} 行，支出 {yuan(sheet.spent)} 元")
     print(f"另存    {tilde(dst)}")
-    if confirmed(a, "保存") == "y":
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        with dst.open("xb") as f:
-            f.write(data)
-        a.executed = True
-        print("✓ 已保存")
+    if confirmed(a, "保存") != "y":
+        return stopped(a)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    with dst.open("xb") as f:
+        f.write(data)
+    a.executed = True
+    print("✓ 已保存")
     return 0
 
 

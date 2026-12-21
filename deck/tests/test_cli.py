@@ -18,7 +18,7 @@ def pptx(path, *, valid=True):
 def test_new_from_previews_copies_once_and_keeps_notes(tmp_path, capsys):
     src, out = pptx(tmp_path / "模板.pptx"), tmp_path / "成品/汇报.pptx"
     assert cli.main(["new", "--from", str(src), "-o", str(out), "-n"]) == 0
-    assert not out.exists() and "只看" in capsys.readouterr().out
+    assert not out.exists() and "仅预览" in capsys.readouterr().out
     assert cli.main(["new", "--from", str(src), "-o", str(out), "-y"]) == 0
     assert out.read_bytes() == src.read_bytes()
     assert cli.main(["new", "--from", str(src), "-o", str(out), "-y"]) == 2
@@ -47,3 +47,13 @@ def test_undo_unknown_and_build_unknown(tmp_path, monkeypatch, capsys):
     assert cli.main(["undo", "nope", "-y"]) == 1
     assert cli.main(["build", "没有的课", "-y"]) == 2
     assert "没有课程" in capsys.readouterr().err
+
+
+def test_interrupt_exits_130(monkeypatch, capsys):
+    from deck import commands
+
+    def stop(_):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(cli, "main", stop)
+    monkeypatch.setattr("sys.argv", ["deck", "history"])
+    assert commands.main() == 130 and "已取消" in capsys.readouterr().err

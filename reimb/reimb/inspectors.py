@@ -6,7 +6,7 @@ import shutil
 import unicodedata
 from pathlib import Path
 
-from . import book, claims, config, store, work
+from . import book, claims, config, confirm, store, work
 from .base import CLAIM, QUOTA, Stop, last_month, yuan
 from .home import HANDED, STATE_NAME, UNKNOWN, load
 
@@ -188,12 +188,13 @@ def blank(a, confirmed):
         book._blank().save(buf)
     a.data = {"文件": str(out), "来源": str(t or "内置")}
     print(f"另存  {out}（{a.data['来源']}）")
-    if confirmed(a, "另存模板") == "y":
-        out.parent.mkdir(parents=True, exist_ok=True)
-        with out.open("xb") as f:
-            f.write(buf.getvalue())
-        a.executed = True
-        print(f"✓ 已保存。修改后放入报销主目录的 模板/，命名为 {config.TEMPLATE}，用 reimb doctor 检查")
+    if confirmed(a, "另存模板") != "y":
+        return confirm.DONE if a.dry_run else confirm.NOT_RUN
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with out.open("xb") as f:
+        f.write(buf.getvalue())
+    a.executed = True
+    print(f"✓ 已保存。修改后放入报销主目录的 模板/，命名为 {config.TEMPLATE}，用 reimb doctor 检查")
     return 0
 
 

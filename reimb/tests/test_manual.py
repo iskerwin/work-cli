@@ -125,7 +125,7 @@ def test_check_reports_open_rows_without_writing(box):
     expense = box.home / "待提交/202612/费用报销"
     move(box, 1, expense)
     move(box, 2, expense)
-    for args in (("-n",), ()):  # a preview, and a script with no terminal and no -y
-        out = box.run("check", "202612", *args, ok=1)
+    for args, code in ((("-n",), 1), ((), 3)):  # a preview reports what waits; a script without -y did not run
+        out = box.run("check", "202612", *args, ok=code)
         assert "1 行待核" in out
     assert not (box.home / "待提交/202612/配票核对.xlsx").exists()

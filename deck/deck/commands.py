@@ -1,5 +1,6 @@
 import json
 import sys
+from . import confirm
 from .core import completion, hint
 
 def parser():
@@ -26,4 +27,8 @@ def main():
         parser()
         print("\n".join(completion.pick(args[0].partition("=")[2] or "".join(args[1:2]))))
     else:
-        return cli.main(args)
+        try:
+            return cli.main(args)
+        except KeyboardInterrupt:
+            print("\n已取消", file=sys.stderr)
+            return confirm.CANCELLED

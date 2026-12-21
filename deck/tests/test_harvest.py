@@ -104,7 +104,7 @@ def test_a_deck_already_there_becomes_the_older_version(setup):
 
 def test_cli_previews_then_copies_leaving_outputs_alone_and_undoes(setup, tmp_path):
     task, p, company, dest = setup
-    assert cli.main(["harvest", str(task), "--project", "zj", "--to", str(dest), "--model", "none"]) == 0
+    assert cli.main(["harvest", str(task), "--project", "zj", "--to", str(dest), "--model", "none"]) == 3  # 不在终端又没加 -y：没有执行
     assert not (dest / "安消方案.pptx").exists()  # not in a terminal, no -y: nothing changes
     assert cli.main(["harvest", str(task), "--project", "zj", "--to", str(dest), "--model", "none", "-y"]) == 0
     plan = sorted((tmp_path / "out").glob("*-tidy-harvest*/harvest.tsv"))[-1]

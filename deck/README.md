@@ -6,6 +6,8 @@
 
 运行 `deck help 新建` 看步骤和核对方法。也可查归档、课件、撤销。用 `deck new --from 模板.pptx -o 汇报.pptx -n` 预览本机复制。复制保留原稿的内容和备注。用 `deck undo ` 加 Tab 选归档编号。
 
+会改文件的命令先预览再确认：`-n` 仅预览，`-y` 跳过确认，不在终端又没加 `-y` 时不执行。退出码：0 完成或仅预览，1 有跳过的文件，2 出错，3 没有执行，130 取消。
+
 `deck doctor` 查看本机条件，`deck capabilities --json` 输出命令、参数、示例和任务步骤。
 
 - `deck new codex 需求` 启动 ai-ppt。
