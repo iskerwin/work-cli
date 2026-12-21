@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import config, invoice, store
-from .base import CLAIM, KINDS, QUOTA, file_sha, sha, state_dir, yuan
+from .base import CLAIM, KINDS, QUOTA, Stop, file_sha, sha, state_dir, yuan
 from .config import Config
 
 POOL, PACKS, SUBMITTED, PAID = "待分配", "打包", "已提交", "已报销"

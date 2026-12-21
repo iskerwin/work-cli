@@ -112,3 +112,8 @@ def test_ready_can_return_to_pool_and_no_claims_needed(box):
     box.run("sort", "-y")
     assert box.use(1) == ("待分配", "")
     assert "可分配  0 张" in box.run("list")
+
+
+def test_legacy_mode_refuses_a_manual_workspace(legacy_box):
+    (legacy_box.home / "待提交").mkdir()
+    assert "请关闭 REIMB_LEGACY" in legacy_box.run("list", ok=1)
