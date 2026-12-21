@@ -1140,7 +1140,7 @@ def cmd_use(a, cfg: Config) -> int:
         raise DocError(f"「{t.name}」不是复制文件做的：{t.made_by}")
     p = archive.project(cfg, a.project)
     rows = archive.search(project=p.name, company=p.company)
-    pick, n = a.pick if a.pick in library.SCOPE else "", 0
+    pick = a.pick if a.pick in library.SCOPE else ""
     if a.pick and not pick:  # 旧写法：按关键词选版本，现在按版本说明找
         hits = [(s, o, i) for s, o in (("项目", p.name), ("公司", p.company)) for i, v in enumerate(library.meta(s, o, t.name)["版本"], 1) if a.pick in v["说明"]]
         if len(hits) != 1:

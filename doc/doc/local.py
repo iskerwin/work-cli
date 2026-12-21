@@ -1,9 +1,7 @@
 """目录内的本地文档操作。输出和模板版本共用 journal 的写入、确认和撤销。"""
 from __future__ import annotations
 
-import io
 import json
-import re
 import shutil
 import subprocess
 import tempfile

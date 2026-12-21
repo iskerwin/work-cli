@@ -294,8 +294,8 @@ def test_job_is_only_turned_on_for_the_installed_new_tool(box):
 def test_public_commands_show(box):
     tree = json.loads(box.run("--describe-commands"))["commands"]
     assert [n["path"] for n in tree] == ["reimb", *(f"reimb {c}" for c in ("help", "capabilities", "list", "show", "history", "doctor", "template", "collect", "format", "sort", "pack", "archive", "check", "folder", "config"))]
-    for text in (box.run("-h"), box.run("--print-completion", "zsh"), box.run("--describe-commands")):
-        assert "_daily" not in text
+    for shown in (box.run("-h"), box.run("--print-completion", "zsh"), box.run("--describe-commands")):
+        assert "_daily" not in shown
     paths = {n["path"] for n in tree}
     assert all(t.get("run", "reimb") in paths for t in map(json.loads, box.run("--describe").splitlines()))
     assert "不认识" in box.run("collect", "--nope", ok=2)
@@ -450,7 +450,6 @@ def test_hand_edited_sheet_blocks_packing_until_imported_again(legacy_box):
     f = sheet(box.root / "202611.xlsx", ("2026-11-05", 8.2, "打车", "发票"))
     box.run("import", f, "-y")
     made = box.home / "202611/费用报销/202611报销.xlsx"
-    good = made.read_bytes()
     sheet(made, ("2026-11-05", 88.2, "打车", "发票"))
     assert "被手工改过" in box.run("pack", "-y", ok=1)
     box.run("import", f, "-y")

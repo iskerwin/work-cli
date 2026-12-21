@@ -4,8 +4,6 @@ from __future__ import annotations
 import io
 import re
 from copy import copy, deepcopy
-from decimal import Decimal
-from pathlib import Path
 
 import openpyxl
 from docx import Document
@@ -14,9 +12,8 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt
 from openpyxl.styles import Alignment, Font, PatternFill
 
-from . import DocError, library, money
+from . import DocError, money
 from .engine import make_xlsx
-from .engine.fill_docx import Template
 
 ACCEPT = {
     "验收单": "综合验收项目和设备明细", "设备验收单": "核对设备型号和数量",

@@ -3,11 +3,10 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from decimal import Decimal
-from pathlib import Path
 
-from . import DocError, importer, money
+from . import DocError, importer
 
 INFO = ("项目名称", "合同编号", "合同名称", "甲方", "乙方", "项目地点", "交货地点", "建设单位", "施工单位")
 TOPICS = {"培训": r"培训|教学|操作指导", "交付": r"交付|移交|合格证|竣工资料|说明书",

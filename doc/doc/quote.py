@@ -130,7 +130,7 @@ def edit(q: dict, key: str, **values) -> None:
             scale(q, row["编号"], old, same["数量"])
     elif sale and "数量" in same:
         scale(q, row["编号"], old, same["数量"])
-    elif not sale and len(row["归入"]) == 1 and (o := one_to_one(q, row["归入"][0]["报价"])) is row:
+    elif not sale and len(row["归入"]) == 1 and one_to_one(q, row["归入"][0]["报价"]) is row:
         target = find(q, row["归入"][0]["报价"])
         target.update({k: v for k, v in same.items() if k != "数量"} | ({"数量": same["数量"]} if "数量" in same and target["数量"] == old else {}))
 

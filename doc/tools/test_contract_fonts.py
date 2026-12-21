@@ -7,7 +7,6 @@ import hashlib, json, os, re, subprocess, sys, unicodedata, zipfile
 from pathlib import Path
 import pymupdf
 HERE = Path(__file__).resolve().parents[1] / "doc" / "engine"
-import sys
 sys.path.insert(0, str(HERE))
 import build_contract_template as bt
 

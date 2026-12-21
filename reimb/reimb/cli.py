@@ -16,7 +16,7 @@ from datetime import date
 from pathlib import Path
 
 from . import book, manual, review, inspectors, claims, config, cover, daily, store, ui, work
-from .base import month_of, today, CLAIM, KINDS, QUOTA, Stop, last_month, now, tilde, yuan
+from .base import month_of, today, CLAIM, KINDS, QUOTA, Stop, now, tilde, yuan
 from .claims import Answers, Work
 from .home import HANDED, MONTH, NOT_YET, PAID_STATE, STATE_NAME, State, describe, load, ref
 from .work import key

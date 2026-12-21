@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 
 import openpyxl
@@ -6,7 +5,7 @@ import pytest
 from docx import Document
 from openpyxl.styles import Font
 
-from doc import config, forms, library
+from doc import library
 
 
 @pytest.fixture

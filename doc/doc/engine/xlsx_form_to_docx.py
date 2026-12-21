@@ -881,8 +881,6 @@ def convert(s, dst):
                 if run.font.size:
                     run.font.size = Pt(scaled(run.font.size.pt, f))
 
-    from docx.table import _Cell
-
     def add_row(r, xedge, is_header, last_sign):
         tr = el("w:tr")
         trPr = el("w:trPr")
