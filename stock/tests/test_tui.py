@@ -28,7 +28,7 @@ def test_every_leaf_command_is_reachable():
     source = (tui.Path(tui.__file__)).read_text(encoding="utf-8")
     for path, _, p in describe.walk(cli.build()):
         words = path.split()[1:]
-        if not describe.subs(p) and words:
+        if not describe.subs(p) and words and words[0] not in cli.usage.COMMANDS:
             joined = '"' + '", "'.join(words) + '"'
             assert joined in source or f'spend("{words[-1]}")' in source or (words[0] == "config" and 'new_master("' + words[-1] + '")' in source), path
 
@@ -110,7 +110,7 @@ def test_real_fzf(ui, sh):
             pytest.skip("没有 zsh-ui")
         env["ZSH_UI_DIR"] = str(folder)
     subprocess.run(["stty", "cols", "160", "rows", "40"], stdin=side, check=True)
-    p = subprocess.Popen([sys.executable, "-m", "stock"], stdin=side, stdout=side, stderr=side, env=env, cwd=here if os.path.isdir(here) else None, start_new_session=True)
+    p = subprocess.Popen([sys.executable, "-c", "from stock import tui; raise SystemExit(tui.start())"], stdin=side, stdout=side, stderr=side, env=env, cwd=here if os.path.isdir(here) else None, start_new_session=True)
     os.close(side)
 
     def until(text, limit=20):

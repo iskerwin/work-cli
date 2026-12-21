@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from . import usage
 import json
 import os
 import re
@@ -810,6 +811,11 @@ ARG_ERRORS = [(r"^argument ([^:]+): ", r"\1："), (r"invalid choice: (.+?) \(cho
               (r"the following arguments are required: ", "缺少：")]
 
 
+COMMANDS.update(usage.COMMANDS)
+GROUPS.append(("使用说明", list(usage.COMMANDS)))
+EXAMPLES.update(usage.EXAMPLES)
+
+
 class Parser(argparse.ArgumentParser):
     def __init__(self, *args, **kw):
         super().__init__(*args, **{**kw, "add_help": False, "allow_abbrev": False, "formatter_class": argparse.RawDescriptionHelpFormatter})
@@ -844,7 +850,7 @@ def parser() -> Parser:
     write.add_argument("-n", "--dry-run", action="store_true", help="仅预览改动，不执行")
     write.add_argument("-y", "--yes", action="store_true", help="跳过确认，直接执行")
     top = Parser(prog="tidy", parents=[common], description="tidy：整理文件：归位、命名、查找、查重",
-                 epilog="不带参数进入选择界面；不在终端时只显示现状和下一步。\n"
+                 epilog="显示现状、下一步和常用任务。\n"
                         "改动都先列出预览再问：-n 仅预览，-y 跳过确认（仍会核对）；不在终端又没加 -y 时不执行。\n"
                         "从不删除文件：清理只移到隔离区，可以撤销。\n"
                         "退出码：0 完成或仅预览，1 有没做成的或没找到，2 出错，3 没有执行（缺确认），130 取消。\n"
@@ -922,6 +928,7 @@ def parser() -> Parser:
     for c in {id(c): c for c in sub.choices.values()}.values():  # 固定词逐个写进 -h
         tables = [f"{x.words_title}：\n" + "\n".join(f"  {k}{' ' * max(2, 12 - width(k))}{v}" for k, v in x.words.items()) for x in c._actions if hasattr(x, "words")]
         c.epilog = "\n\n".join([*tables, *([c.epilog] if c.epilog else [])])
+    usage.register(sub, [common])
     return top
 
 
@@ -931,6 +938,11 @@ def main(argv: list[str] | None = None) -> int:
         if argv[:1] and argv[0] in ("--describe", "--describe-commands", "--print-completion") and argv[1:] in ([], ["zsh"]):
             describe.emit(argv[0], parser())
             return 0
+        if argv[:2] == ["_complete", "history"]:
+            for op in journal.operations()[:50]:
+                if argv[2:] != ["undo"] or journal.undoable(op):
+                    print(f"{op['id']}:{' '.join(op['title'].split())}")
+            return 0
         if argv[:1] == ["format"]:
             argv[0] = "rename"
         if new := describe.gone(argv):
@@ -939,11 +951,11 @@ def main(argv: list[str] | None = None) -> int:
         for k in ("json", "yes", "dry_run"):
             if not hasattr(a, k):
                 setattr(a, k, False)
+        if a.command in usage.COMMANDS:
+            return usage.render(a, describe.commands(parser()))
         if a.command is None:
             if tty() and not a.json:
-                from . import tui
-
-                return tui.run()
+                print(usage.overview(), end="\n\n")
             s = status(config.load())
             command, why = next_step(s)
             dump(s | {"下一步": {"命令": command, "说明": why}}) if a.json else out("\n".join(home_lines(s)))

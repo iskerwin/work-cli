@@ -89,7 +89,7 @@ class Screen:
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.environ |= {"TERM": "xterm-256color", "LANG": "en_US.UTF-8", **(env or {})}
-            os.execv(sys.executable, [sys.executable, "-m", "kb", *args])
+            os.execv(sys.executable, [sys.executable, "-c", "from kb import cli, tui; a = cli.arguments([]); a.cfg = cli.config.load(); a.scope = a.cfg.scope(a.company, a.level); raise SystemExit(tui.run(a))", *args])
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 160, 0, 0))
         self.text, self.decode = "", codecs.getincrementaldecoder("utf-8")("replace").decode  # 一个汉字可能分两次读到
 
@@ -241,8 +241,8 @@ def _drain(fd):
         pass
 
 
-def test_dead_first_run_offers_a_library(monkeypatch, home, capsys):
+def test_first_run_only_explains_library_setup(monkeypatch, home, capsys):
     monkeypatch.setattr(cli, "tty", lambda: True)
     left = ["甲库", str(home / "新库"), "", "y"]
     monkeypatch.setattr("builtins.input", lambda q="": left.pop(0))
-    assert cli.main([]) == 0 and (home / "新库").is_dir() and "还没有库" in capsys.readouterr().out
+    assert cli.main([]) == 0 and not (home / "新库").exists() and "kb help 建库" in capsys.readouterr().out

@@ -6,9 +6,40 @@ import openpyxl
 import pytest
 from docx import Document
 
-from doc import DocError, books, config, journal, library
+from doc import DocError, books, cli, config, journal, library
 
 SECRET = ("广州示范消防科技有限公司", "深圳样例物业管理有限公司", "91440101MA5ABCDE1X", "13800138000", "6222 0000 1111 2222 333", "张三丰", "88,000.00", "捌万捌仟元整", "2025年3月8日")
+
+
+def test_template_display(run, js, monkeypatch):
+    monkeypatch.setattr(cli.sys.stdout, "isatty", lambda: True)
+    monkeypatch.setenv("COLUMNS", "100")
+    rows = run("list").splitlines()
+    assert all(r.index("│") == 3 for r in rows if "│" in r)
+    assert "报价 │ 报价单" in rows[1]
+    assert "报价采购" in js("list")
+    starts = [cli.width(next(r for r in rows if name in r).split(name)[0])
+              for name in ("项目合同", "底价单", "会议纪要")]
+    assert len(set(starts)) == 1
+    info = js("show", "会议纪要")
+    text = run("show", "会议纪要")
+    assert text.startswith("模板  会议纪要  ·  行政  ·  DOCX")
+    assert info["文件"].endswith("会议纪要.docx") and info["文件"] not in text
+    assert "填写  " + "\n      ".join(info["要填"]) in text
+
+
+@pytest.mark.parametrize("columns", [32, 40, 48, 80])
+def test_template_width(run, js, monkeypatch, columns):
+    monkeypatch.setattr(cli.sys.stdout, "isatty", lambda: True)
+    monkeypatch.setenv("COLUMNS", str(columns))
+    listing = run("list")
+    for names in js("list").values():
+        for name in names:
+            assert name in listing
+    for text in (listing, run("show", "报价单"), run("show", "项目合同")):
+        for row in text.splitlines():
+            assert cli.width(row) <= columns
+            assert not row.lstrip().startswith(("、", "。", "，", "；", "）"))
 
 
 def contract(path):

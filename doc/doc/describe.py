@@ -7,7 +7,13 @@ import re
 from pathlib import Path
 
 TASKS = [
-    ("浏览、检索文档档案和模板", "doc", ["文档", "档案", "查合同", "查报价"], ""),
+    ("查看文档命令和当前设置", "doc", ["文档", "档案", "查合同", "查报价"], ""),
+    ("在当前目录新建空白文档", "doc new <模板>", ["空白报价单", "新建验收单"], ""),
+    ("整理报价或根据合同制作验收单", "doc format <类型> <文件>", ["标准化", "合同转验收单"], ""),
+    ("从合同提取明细或条款", "doc extract <内容> <文件>", ["提取清单", "合同提取"], ""),
+    ("核对两份清单数量", "doc compare <原稿> <修订稿>", ["实收数量"], ""),
+    ("检查并导出 PDF", "doc export <文件>", ["导出文档"], ""),
+    ("按任务查文档命令和步骤", "doc help", ["用法", "怎么做"], ""),
     ("列出有哪些模板和档案", "doc list", ["有哪些模板", "模板", "模版"], "看要填什么：doc show <模板>"),
     ("制作报价单和内部底价单", "doc quote new <标题>", ["报价单", "底价单", "工程量清单", "客户清单", "成本测算"], "看成本和毛利：doc quote show <编号>"),
     ("议价，改系数、安装费、折扣和目标总价", "doc quote edit <编号>", ["议价", "锁价", "目标总价", "毛利", "备选品牌"], "定稿：doc finalize <编号>"),
@@ -32,16 +38,24 @@ TASKS = [
     ("备份和恢复文档档案库", "doc config backup", ["备份档案"], "恢复：doc config restore <文件>"),
 ]
 # 只读的命令。list --export、check --fix、contract compare -o、quote expand -o 只在写明时另存一个新文件，主要用途仍是查看
-READS = {"list", "show", "new", "ask", "check", "history", "template list", "template show", "template compare", "quote show", "quote compare", "quote expand",
+READS = {"help", "list", "show", "info", "capabilities", "doctor", "style", "compare", "template history", "template check", "ask", "check", "history", "template list", "template show", "template compare", "quote show", "quote compare", "quote expand",
          "contract show", "contract compare", "contract review", "contract remind", "bundle show", "bundle check", "config show"}
 # 会写，但 doc undo 退不回去：另存的新文件不记历史，钥匙串和整库恢复也不在历史里
-NO_UNDO = {"convert", "fill", "restyle", "form", "undo", "config secret", "config backup", "config restore"}
+NO_UNDO = {"export", "convert", "fill", "restyle", "form", "undo", "config secret", "config backup", "config restore"}
 # 每个命令的示例：-h 和 --describe-commands 同一份
 EXAMPLES = {
     "doc": ["doc", "doc list", "doc quote new 监控报价 --customer 示例物业 --item 名称=网线,单位=米,数量=380,进价=2", "doc check 合同.docx", "doc fill 购销合同"],
+    "doc doctor": ["doc doctor"], "doc info": ["doc info 报价单.xlsx"], "doc style": ["doc style"],
+    "doc capabilities": ["doc capabilities --json"], "doc format": ["doc format 验收单 合同.docx -n", "doc format 报价单 客户清单.xlsx -n"],
+    "doc extract": ["doc extract 验收 合同.docx", "doc extract 清单 合同.docx -o 明细.xlsx -n"],
+    "doc compare": ["doc compare 合同.docx 实收清单.xlsx"], "doc export": ["doc export 报价单.xlsx -n"],
+    "doc template edit": ["doc template edit 报价单 --open"], "doc template save": ["doc template save 报价单 -n"],
+    "doc template check": ["doc template check 报价单"], "doc template history": ["doc template history 报价单"],
+    "doc template reset": ["doc template reset 报价单 -n"],
+    "doc help": ["doc help 验收", "doc help 合并 PDF", "doc help quote edit"],
     "doc list": ["doc list", "doc list --archive", "doc list 滨江 --kind 合同", "doc list --due", "doc list --archive --export 档案.xlsx -y"],
     "doc show": ["doc show 购销合同", "doc show BJ-202612-001"],
-    "doc new": ["doc new 通知 元旦放假三天 --plan", "doc new 施工实施方案 给示例物业做监控施工方案 --project 滨江大楼"],
+    "doc new": ["doc new 报价单 -n", "doc new 验收单 -o 项目验收单.docx"],
     "doc edit": ["doc edit BJ-202612-001", "doc edit HT-202612-001 --set 到期=2027-12-31 -n", "doc edit HT-202612-001 --link BJ-202612-001:依据"],
     "doc ask": ["doc ask 检查付款条款 合同.docx --plan", "doc ask 整理这张表 设备清单.xlsx"],
     "doc template": ["doc template list", "doc template preview 购销合同 -n"],
@@ -88,7 +102,7 @@ EXAMPLES = {
     "doc history": ["doc history", "doc history 滨江 --steps"],
     "doc undo": ["doc undo -n", "doc undo 20261219-100000"],
     "doc use": ["doc use 开工报告 滨江大楼", "doc use 购销合同 滨江大楼 --as 二期 -n"],
-    "doc fill": ["doc fill 购销合同", "doc fill 购销合同 合同.docx --values 值.json -n", "doc fill 底价单 底价.xlsx --values 底价.json -y"],
+    "doc fill": ["doc fill 会议纪要 --example", "doc fill 会议纪要 纪要.docx --set 议题=验收安排 -n", "doc fill 购销合同", "doc fill 购销合同 合同.docx --values 值.json -n", "doc fill 底价单 底价.xlsx --values 底价.json -y"],
     "doc restyle": ["doc restyle 方案.docx -n", "doc restyle 方案.docx 新方案.docx -y"],
     "doc form": ["doc form 设备清单.xlsx --acceptance 设备 -n", "doc form 设备清单.xlsx 验收单.docx --acceptance 设备 -y"],
 }
@@ -130,7 +144,7 @@ FILES = ("文件", "输出", "清单", "样板", "样表", "签署件", "文件�
 
 def completion(top: argparse.ArgumentParser) -> str:
     """completions/_doc 的内容：每一级命令、选项和固定词都带说明，说明与 -h 同源。"""
-    from . import archive, bundle, cli, config, library, merge, quote, quotes
+    from . import archive, bundle, cli, config, guide, library, local, merge, quote, quotes
 
     def q(text: str) -> str:
         return "'" + text.replace("'", "'\\''") + "'"
@@ -176,11 +190,44 @@ def completion(top: argparse.ArgumentParser) -> str:
            "_doc_system() {", words("systems", bundle.SYSTEM), "  compset -P '*[,，、]'", "  _describe -t systems 系统 systems", "}",
            "_doc_templates() {", words("templates", {t.name: f"{t.group}，{'、'.join(t.docs) or '行政文件'}" for t in library.load()}), "  _describe -t templates 模板 templates", "}", ""]
 
+    # 根据实际模板列出 Word 字段，不把示例值写进补全脚本。
+    from .engine.fill_docx import Template
+    out += ["_doc_fill_fields() {", "  if compset -P '*='; then _message 值; return; fi",
+            "  case $words[2] in"]
+    for t in library.load():
+        if t.sample and t.path and t.path.suffix in (".docx", ".dotx"):
+            fields = sorted(Template(t.path).keys() - {"表格"})
+            out += [f"    {q(t.name)}) compadd -S '=' -- {' '.join(map(q, fields))} ;;"]
+    out += ["    *) _message 'Word 模板字段=值' ;;", "  esac", "}", ""]
+
+    out += ["_doc_sheets() {", "  local -a names",
+            '  names=("${(@f)$(command doc _sheets "${words[@]}" 2>/dev/null)}")',
+            "  compadd -a names", "}", "",
+            "_doc_input() {", "  local -a ignored_patterns", "  ignored_patterns=('~$*')",
+            "  case $words[2] in",
+            "    施工方案|技术方案) _files -g '*.docx' ;;",
+            "    *) _files -g '*.(xlsx|xls|xlsm|csv|docx|doc|pdf|json)' ;;", "  esac", "}", ""]
+
     def value(path: list[str], x: argparse.Action) -> str:
         for key in (x.dest, " ".join(path)), (x.dest, ""):
             if f := special.get(key):
                 return f
+        if path[0] in ("format", "extract") and x.dest == "sheet":
+            return "_doc_sheets"
+        if path == ["new"] and x.dest == "template":
+            return offer({t.name: cli.group_label(t.group) for t in library.load() if t.path} | {k: "验收" for k in sorted(local.SPECIAL)})
+        if x.metavar in ("模板", "模板或档案") and path[0] in ("template", "show"):
+            return offer({t.name: cli.group_label(t.group) for t in library.load()} | {k: "验收" for k in sorted(local.SPECIAL)})
+        if x.metavar in ("文件", "附件", "原稿", "修订稿") and path[0] in ("format", "extract", "compare", "export", "info"):
+            return "_doc_input"
         table = getattr(x, "words", None) or getattr(x, "notes", {}).get("")
+        if path == ["help"] and x.dest == "query":
+            return offer({name: steps[0][1] for name, (_, steps, _) in guide.FLOWS.items()})
+        if path == ["fill"] and x.dest == "set":
+            return "_doc_fill_fields"
+        if path == ["fill"] and x.dest == "template":
+            return offer({t.name: f"{cli.group_label(t.group)}，填写 {t.path.suffix[1:].upper()}"
+                          for t in library.load() if t.path and t.sample})
         if x.metavar in ("模板", "模板或需求", "模板或档案"):
             return "_doc_templates"
         if table:

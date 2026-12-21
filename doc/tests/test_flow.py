@@ -320,7 +320,10 @@ def test_project_can_still_use_doc(work, folder, tmp_path):
         got = subprocess.run([exe, *map(str, args)], cwd=folder, **kw)
         return got.returncode, got.stdout + got.stderr
 
+    env["COLUMNS"] = "32"
     code, out = doc("list")
+    assert "报价采购  报价单" in out and "│" not in out
+    env.pop("COLUMNS")
     names = [n for line in out.strip().split("\n\n")[0].splitlines() for n in re.split(r"\s{2,}", line.strip())[1:]]
     assert code == 0 and len(names) == 15 and {"购销合同", "报价单", "竣工验收单"} <= set(names)
     for sub in ("new", "check", "convert", "form", "restyle", "ask", "show"):
@@ -340,3 +343,25 @@ def test_project_can_still_use_doc(work, folder, tmp_path):
     assert doc("use", "开工报告", folder.name, "-y")[0] == 0 and len(sorted(folder.iterdir())) == len(before) + 1
     assert list((state / "doc").rglob("*")) and not (Path(env["HOME"]) / ".local/state/doc").exists()
     assert doc("quote", "new", "演练报价", "--item", "名称=料,单位=件,数量=1,进价=1", "-y")[0] == 0 and list(outputs.rglob("演练报价*.xlsx"))
+
+
+def test_minutes_local_fill(tmp_path, run, js):
+    from docx import Document
+
+    data = js("fill", "会议纪要", "--example")
+    assert len(data) == 9
+    source = tmp_path / "值.json"
+    source.write_text(json.dumps(data))
+    out = tmp_path / "纪要.docx"
+    run("fill", "会议纪要", out, "--values", source, "-n")
+    assert not out.exists()
+    run("fill", "会议纪要", out, "--values", source, "-y")
+    cells = {c.text for t in Document(out).tables for r in t.rows for c in r.cells}
+    assert set(data.values()) <= cells
+    draft = tmp_path / "草稿.docx"
+    msg = run("fill", "会议纪要", draft, "--set", "项目名称=滨江", "--set", "议题=调试", "-y", code=1)
+    assert "还有 7 处没填" in msg and "会议时间" in msg and draft.exists()
+    assert "调试" in {c.text for t in Document(draft).tables for r in t.rows for c in r.cells}
+    for args in [("--set", "写错=测试"), ("--example",), ("--values", source, "--set", "议题=重复")]:
+        run("fill", "会议纪要", tmp_path / "错.docx", *args, "-y", code=2)
+        assert not (tmp_path / "错.docx").exists()

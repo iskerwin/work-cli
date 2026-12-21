@@ -23,7 +23,7 @@ def play(monkeypatch, capfd, home):
     def go(*answers, code=0):
         left = [str(x) for x in answers]
         monkeypatch.setattr("builtins.input", lambda q="": (print(q), left.pop(0))[1])
-        got = cli.main([])
+        got = tui.run(cli.argparse.Namespace(image=config.image(), given=None, json=False, dry_run=False, yes=False))
         out = "".join(capfd.readouterr())
         assert got == code and not left, f"没用到的回答 {left}\n{out}"
         return out

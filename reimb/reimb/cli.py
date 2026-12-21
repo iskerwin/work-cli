@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import copy
+import io
+from contextlib import redirect_stdout
 import json
 import re
 import subprocess
@@ -12,7 +14,7 @@ from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
 
-from . import claims, config, cover, daily, store, ui, work
+from . import inspectors, claims, config, cover, daily, store, ui, work
 from .base import CLAIM, KINDS, QUOTA, Stop, last_month, now, tilde, yuan
 from .claims import Answers, Work
 from .home import HANDED, MONTH, NOT_YET, PAID_STATE, STATE_NAME, State, describe, load, ref
@@ -63,6 +65,8 @@ def write(a: argparse.Namespace, what: str, plan, ans: Answers | None = None, mo
             w = Work(st, store.Txn(home, " ".join(["reimb", *sys.argv[1:]]) or what), ans)
             plan(w)
             st.settle(w.txn)
+            a.data = {"步骤": list(w.lines), "异常": list(w.warn),
+                      "待配": {m: items for m in st.claims if (items := inspectors.choices(st, m))}}
             if base.restored and not recover:
                 w.lines.insert(0, "· 记录文件不见了，用最后一份备份放回去（内容完整）")
             for line in w.lines:
@@ -86,6 +90,7 @@ def write(a: argparse.Namespace, what: str, plan, ans: Answers | None = None, mo
                 print(e)
             print()
         w.txn.commit(st.rec)
+        a.executed = True
         st.reader.save()
     print("✓ 完成" + (f"；还有 {len(w.warn)} 件事要你处理" if w.warn else ""))
     say_next(load(cfg), [])
@@ -134,6 +139,8 @@ def cmd_status(a: argparse.Namespace) -> int:
         print("上次的操作中途断了，下一个会改文件的命令会先把它还原\n")
     st = load(cfg)
     found = work.scan(st, [])
+    a.data = {"月份": [inspectors.summary(st, m) for m in inspectors.months(st.rec)],
+              "可用": len(st.free()), "下一步": work.next_step(st, found)}
     print("\n".join(work.status(st, found)))
     say_next(st, found)
     return 0
@@ -154,6 +161,9 @@ def cmd_folder(a: argparse.Namespace) -> int:
     if a.from_files:
         raise Stop("--from-files 只和 reimb folder recover 一起用")
     if a.action == "open":
+        if a.dry_run or a.json:
+            print(f"目录  {cfg.need()}")
+            return 0
         return subprocess.run(["open", str(cfg.need())], check=False).returncode
     if not a.dir:
         raise Stop(f"写上目录：reimb folder {a.action} <目录>")
@@ -222,6 +232,7 @@ def save(a: argparse.Namespace, old: config.Config, new: config.Config, say: str
     if confirmed(a, "保存") != "y":
         return 0
     config.save(new)
+    a.executed = True
     print("✓ 已保存")
     return 0
 
@@ -251,6 +262,7 @@ def cmd_config(a: argparse.Namespace) -> int:
             return 0
         daily.install(new.reminder)
         config.save(new)
+        a.executed = True
         print("✓ 已保存")
         return 0
     return save(a, cfg, new, say)
@@ -411,6 +423,7 @@ def cmd_archive(a: argparse.Namespace) -> int:
 def cmd_check(a: argparse.Namespace) -> int:
     st = load(config.load())
     found = work.check(st, a.month, a.duplicate, a.missing)
+    a.data = {"异常": found}
     print("\n".join(found) if found else "没有问题")
     return 1 if found else 0
 
@@ -419,6 +432,13 @@ def cmd_check(a: argparse.Namespace) -> int:
 
 COMMANDS = {
     # name: (group, summary, description, effect, examples)
+    "help": ("使用说明", "按任务查操作步骤", "用业务关键词或命令名查用法，不读取票据。", "read", ["配票", "凑定额"]),
+    "capabilities": ("使用说明", "列出命令和参数", "查看本机可用的操作和示例。", "read", ["--json"]),
+    "list": ("核对检查", "列出各月实报、定额和交付状态", "仅查看已入库月份，不扫描下载目录。", "read", [""]),
+    "show": ("核对检查", "查看当月明细、配票依据和同额候选", "指定月份，实际选票仍需核实票号。", "read", ["202611"]),
+    "history": ("核对检查", "查看最近 20 次业务操作", "只读，已交财务和归档记录不直接撤销。", "read", [""]),
+    "doctor": ("系统设置", "检查设置、模板和记录", "只读检查报销目录、配置和报销模板。", "read", [""]),
+    "template": ("系统设置", "另存当前报销模板（不覆盖）", "没有公司模板时另存内置版式。", "new", ["-n", "-o 样板.xlsx"]),
     "collect": ("发票收集", "收集发票并验票、查重", "从下载等目录收集抬头和税号正确、没有重复的发票，移到 待分配。其余留在原处并说明原因；压缩包里的发票会取出，压缩包本身不动。",
                 "move,new", ["", "~/Desktop/票", "--dry-run"]),
     "import": ("报销处理", "导入 Ledger X 的报销单并配票", "套用报销模板生成当月报销表，并逐笔配票。票号一致或只有一张对得上时才自动配；已用于定额报销的发票只按票号或你的指定调出，并补齐原月份。",
@@ -431,6 +451,7 @@ COMMANDS = {
     "config": ("系统设置", "查看或修改报销设置", "设置报销人、公司、税号、定额和每天的检查。", "rewrite", ["", "set amount 1200", "set reminder 10:00", "set mode auto"]),
 }
 TASKS = {
+    "help": ["报销流程"], "capabilities": ["报销命令"], "list": ["月份", "按月汇总"], "show": ["配票依据", "同额候选"], "doctor": ["报销自检"], "history": ["报销记录"], "template": ["报销模板"],
     "": ["发票", "报销单", "报销进度", "费用"], "collect": ["收发票", "发票查重", "整理发票", "下载的发票"], "import": ["报销表", "建报销表", "导入报销单", "配票"],
     "sort": ["定额报销", "凑定额", "整理报销", "补贴"], "pack": ["发票打包", "打包发票", "压缩", "zip", "报销资料"], "archive": ["报销归档", "已报销"],
     "check": ["重复报销", "缺票", "发票检查"], "folder": ["报销目录", "发票来源"], "config": ["发票抬头", "税号", "报销人", "报销额度", "报销提醒"],
@@ -477,17 +498,58 @@ def command_groups() -> dict[str, dict[str, str]]:
     return groups
 
 
+def cmd_capabilities(a):
+    a.data = {"version": 1, "commands": tree(), "外部模型": False}
+    if not a.json:
+        print(parser().format_help())
+    return 0
+
+
+cmd_show = cmd_list = cmd_history = inspectors.show
+cmd_doctor = inspectors.doctor
+
+
+def cmd_template(a):
+    return inspectors.blank(a, confirmed)
+
+
+def cmd_help(a):
+    if not a.query:
+        lines = ["收票  reimb collect -n", "实报  reimb import 报销单.xlsx -n", "核对  reimb show 202611",
+                 "定额  reimb sort 202611 -n", "检查  reimb check 202611", "打包  reimb pack 202611 -n",
+                 "交付  交财务后 reimb pack 202611 --submitted", "归档  收款后 reimb archive 202611 -n",
+                 "替换示例月份和文件名。-n 仅预览，去掉后确认执行。"]
+    else:
+        q = a.query
+        target = {"实报": "import", "同额": "show", "收票": "collect", "退回": "pack", "提交": "pack", "预留": "sort"}
+        matches = [k for k, v in COMMANDS.items() if q in (k, *TASKS[k]) or k == target.get(q)]
+        matches = matches or [k for k, v in COMMANDS.items() if q in v[1]]
+        if not matches:
+            raise Stop("没有找到，运行 reimb help 查看流程")
+        lines = [c["help"] for c in tree() if c["path"].split()[-1] in matches]
+        if "import" in matches or "show" in matches:
+            lines += ["同额  reimb show 202611 查候选，核实后 reimb sort 202611 --pick 202611:2=票号 -n"]
+    a.data = {"说明": lines}
+    print("\n".join(lines))
+    return 0
+
+
 def completion() -> str:
     """shtab's script, with its one flat list of commands replaced by ours in groups."""
     import shtab
 
     actions = {title: {k: ACTIONS[k] for k in names} for title, names in ACTION_GROUPS.items()}
-    script = shtab.complete(parser(), "zsh", preamble={"zsh": value_tab() + grouped_tab("_reimb_folder_action", actions)})
+    script = shtab.complete(parser(), "zsh", preamble={"zsh": value_tab() + """
+_reimb_month() { local -a vals; vals=("${(@f)$(command reimb _tab month 2>/dev/null)}"); compadd -a vals }
+_reimb_invoice() { local -a vals; vals=("${(@f)$(command reimb _tab invoice 2>/dev/null)}"); compadd -a vals }
+_reimb_pick() { local -a vals; vals=("${(@f)$(command reimb _tab pick 2>/dev/null)}"); compadd -a vals }
+""" + grouped_tab("_reimb_folder_action", actions)})
     ours = grouped_tab("_shtab_reimb_commands", command_groups())
     script, n = re.subn(r"^_shtab_reimb_commands\(\) \{\n.*?^\}\n", lambda _: ours, script, flags=re.M | re.S)
     if n != 1:
         raise RuntimeError("shtab no longer writes _shtab_reimb_commands")
-    return script
+    # zsh uses unescaped colons to separate the label from the completer.
+    return script.replace(":月份:行号=票号:", r":月份\:行号=票号:")
 
 
 def value_tab() -> str:
@@ -519,6 +581,10 @@ def parser() -> Parser:
     for name, (_, summary, *_rest) in COMMANDS.items():
         s[name] = sub.add_parser(name, help=summary, description=summary, add_help=False)
         s[name].add_argument("-h", "--help", action="help", help="显示用法")
+    p.add_argument("--json", action="store_true", help="输出 JSON")
+    s["help"].add_argument("query", nargs="?", metavar="关键词", help="命令或任务（如配票）").complete = {"zsh": "(收票 配票 同额 凑定额 预留 打包 提交 退回 归档)"}
+    s["show"].add_argument("month", type=month, metavar="月份", help="YYYYMM")
+    s["template"].add_argument("-o", "--out", metavar="文件", help="指定输出文件或目录（默认当前目录）").complete = shtab.FILE
     mon = dict(nargs="?", type=month, metavar="月份", help="YYYYMM（默认全部）")
 
     s["collect"].add_argument("dirs", nargs="*", metavar="目录", help="指定目录或压缩包（默认全部扫描来源）").complete = shtab.FILE
@@ -557,7 +623,15 @@ def parser() -> Parser:
     v = s["config"].add_argument("value", nargs="?", metavar="值", help="设置的值")
     v.complete, v.about = {"zsh": "_reimb_value"}, {f"{key} {k}": about for key, words_ in VALUES.items() for k, about in words_.items()}
     for name in COMMANDS:
-        if name != "check":
+        s[name].add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="输出 JSON")
+        for op in s[name]._actions:
+            if op.metavar == "月份":
+                op.complete = {"zsh": "_reimb_month"}
+            elif op.dest in ("reserve", "unreserve"):
+                op.complete = {"zsh": "_reimb_invoice"}
+            elif op.dest == "pick" and name == "sort":
+                op.complete = {"zsh": "_reimb_pick"}
+        if COMMANDS[name][3] != "read":
             s[name].add_argument("-y", "--yes", action="store_true", help="跳过确认，直接执行")
             s[name].add_argument("-n", "--dry-run", action="store_true", help="仅预览改动，不执行")
         s[name].set_defaults(func=globals()[f"cmd_{name}"])
@@ -574,7 +648,7 @@ def tree() -> list[dict]:
     """Every command as `can` reads it: path, usage, summary, help text, options."""
     p = parser()
     subs = next(a for a in p._actions if isinstance(a, argparse._SubParsersAction)).choices
-    top = p.description + "\n\n  reimb           现状和下一步\n\n" + "\n\n".join(f"{g}\n" + "\n".join(f"  reimb {k:<9} {v}" for k, v in x.items()) for g, x in command_groups().items()) \
+    top = p.description + "\n\n  reimb           现状和下一步\n  reimb help      查看办理顺序\n  --json          输出 JSON\n\n" + "\n\n".join(f"{g}\n" + "\n".join(f"  reimb {k:<9} {v}" for k, v in x.items()) for g, x in command_groups().items()) \
         + "\n\n会修改文件的命令先列出改动，确认后执行；-n 仅预览，-y 跳过确认。\n\n  --describe  --describe-commands  --print-completion zsh  给 can、cf 和 Tab 用"
     out = [dict(path="reimb", parent="", usage="reimb", desc="收发票、配报销表、凑定额、打包、归档", help=top, options=[], examples=["reimb"], effect="read", undo=False)]
     for name, (_, summary, text, effect, examples) in COMMANDS.items():
@@ -624,9 +698,28 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if argv == ["_daily"]:  # launchd
             return daily.run()
+        if len(argv) == 2 and argv[0] == "_tab":
+            inspectors.tab(argv[1])
+            return 0
         a = parser().parse_args(argv)
-        return a.func(a) if a.cmd else cmd_status(a)
-    except Stop as e:
+        fn = a.func if a.cmd else cmd_status
+        if not a.json:
+            token = ui.batch.set(getattr(a, "dry_run", False) or getattr(a, "yes", False))
+            try:
+                return fn(a)
+            finally:
+                ui.batch.reset(token)
+        # Captured stdout is non-terminal, so neither matching nor writes prompt.
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = fn(a)
+        print(json.dumps({"退出码": code, "已执行": getattr(a, "executed", False),
+                          "输出": buf.getvalue().splitlines(), **getattr(a, "data", {})}, ensure_ascii=False))
+        return code
+    except (Stop, OSError, ValueError) as e:
+        if "--json" in argv:
+            print(json.dumps({"退出码": 1, "错误": str(e)}, ensure_ascii=False))
+            return 1
         print(e, file=sys.stderr)
         return 1
     except KeyboardInterrupt:

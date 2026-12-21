@@ -2,11 +2,17 @@
 
 整理文件：归位、命名、查找、查重。改动都先列预览再问，从不删除文件，每次都能撤销。
 
+## 按任务操作
+
+运行 `tidy help 归档` 看步骤和核对方法。也可查整理、查重。在 `tidy history ` 和 `tidy undo ` 后按 Tab 选操作编号。撤销前先加 `-n` 核对。
+
+`tidy doctor` 查看本机条件，`tidy capabilities --json` 输出命令、参数、示例和任务步骤。
+
 独立安装后直接运行 `tidy`。旧版切换说明见[迁移方案](docs/迁移方案.md)。
 
 ```sh
 uv sync
-uv run tidy            # 终端里是选择界面，上方是现状和下一步；不在终端时只显示这两样
+uv run tidy            # 查看现状和下一步
 uv run tidy sort -n    # 第一次用先看看有什么要归位
 ```
 

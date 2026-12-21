@@ -1,6 +1,26 @@
 #compdef project
 # 由 project --print-completion 生成，不要手改；改了命令后重新生成（tests 会核对）
 
+# 只列出项目目录，不刷新索引。显示公司名，插入可唯一定位的参数。
+_project_names() {
+  local row
+  local -a rows values labels
+  rows=( ${(f)"$(command project _complete project "$cmd" "$project_root" 2>/dev/null)"} )
+  for row in "$rows[@]"; do
+    [[ $row == *$'\t'* ]] || continue
+    values+=( "${row%%$'\t'*}" )
+    labels+=( "${row#*$'\t'}" )
+  done
+  (( $#values )) || { _message '没有可选项目，请检查根目录和项目接管状态'; return 1; }
+  compadd -J projects -X 项目 -l -d labels -a values
+}
+
+_project_companies() {
+  local -a companies
+  companies=( ${(f)"$(command project _complete company "$cmd" "$project_root" 2>/dev/null)"} )
+  compadd -J companies -X 公司 -a companies
+}
+
 # 字段=值：先补字段，等号后面补该字段的固定词
 _project_fields() {
   local -a fields=( '项目名称:正式名称，修改时重命名文件夹' '城市:所在城市，修改时重命名文件夹' '所属公司:所属公司，修改时移动文件夹' '项目类别:使用的资料模板' '子系统:弱电子系统，逗号分隔' '管理模式:资料管理方式' '状态:项目所处状态' '客户:客户单位名称' '联系人:客户联系人' '电话:联系电话' '地址:项目地址' '项目经理:负责人姓名' '项目编号:内部编号' '创建日期:建档日期' '计划开始:计划开工日期' '计划结束:计划完工日期' '实际竣工:实际竣工日期' '报价金额:报价，单位元' '合同金额:合同价，单位元' '签约日期:合同签订日期' '最近跟进:上次跟进日期' '设备管理:设备管理方式' '进度模式:进度管理方式' 'Obsidian:关联的笔记' )
@@ -76,22 +96,45 @@ _project_item() {
 }
 
 _project() {
+  local project_root="" token
+  local -i i
+  for (( i=2; i < CURRENT; i++ )); do
+    token=${(Q)words[i]}
+    [[ $token == -- ]] && break
+    if [[ $token == --root ]]; then
+      (( i++ ))
+      project_root=${(Q)words[i]}
+    elif [[ $token == --root=* ]]; then
+      project_root=${token#--root=}
+    fi
+  done
+  while (( CURRENT > 2 )); do
+    case $words[2] in
+      --root) (( CURRENT > 3 )) || { _files -/; return; }
+              words[2,3]=(); (( CURRENT-=2 )) ;;
+      --root=*|--json) words[2]=(); (( CURRENT-- )) ;;
+      *) break ;;
+    esac
+  done
   if (( CURRENT == 2 )); then
     local ret=1
     local curcontext="${curcontext%:*}:local-ordered"
     local -a found labels
     found=( list show new edit check )
-    labels=( 'list      -- 列出和筛选项目，导出汇总或更新台账' 'show      -- 查看项目资料、进度和待处理事项' 'new       -- 新建项目' 'edit      -- 修改字段、状态、资料要求和待办' 'check     -- 检查缺失、逾期和待确认' )
+    labels=( 'list          -- 列出和筛选项目，导出汇总或更新台账' 'show          -- 查看项目资料、进度和待处理事项' 'new           -- 新建项目' 'edit          -- 修改字段、状态、资料要求和待办' 'check         -- 检查缺失、逾期和待确认' )
     compadd -V '项目管理' -X '项目管理' -l -d labels -a found && ret=0
     found=( add progress open )
-    labels=( 'add       -- 归档文件，制作文档，登记设备，记备注' 'progress  -- 管理进度，导出和回填 Excel' 'open      -- 打开项目，或在项目里运行 doc、device、tidy' )
+    labels=( 'add           -- 归档文件，制作文档，登记设备，记备注' 'progress      -- 管理进度，导出和回填 Excel' 'open          -- 打开项目，或在项目里运行 doc、device、tidy' )
     compadd -V '资料与进度' -X '资料与进度' -l -d labels -a found && ret=0
     found=( adopt config )
-    labels=( 'adopt     -- 接管已有的项目文件夹' 'config    -- 查看、修改配置，升级资料模板' )
+    labels=( 'adopt         -- 接管已有的项目文件夹' 'config        -- 查看、修改配置，升级资料模板' )
     compadd -V '接管与设置' -X '接管与设置' -l -d labels -a found && ret=0
     found=( history undo )
-    labels=( 'history   -- 查看操作历史' 'undo      -- 撤销指定操作（先检查后续改动）' )
+    labels=( 'history       -- 查看操作历史' 'undo          -- 撤销指定操作（先检查后续改动）' )
     compadd -V '操作记录' -X '操作记录' -l -d labels -a found && ret=0
+    found=( help capabilities doctor )
+    labels=( 'help          -- 按任务或命令查步骤' 'capabilities  -- 列出可用命令和流程' 'doctor        -- 检查命令和配套程序' )
+    compadd -V '使用说明' -X '使用说明' -l -d labels -a found && ret=0
     [[ $PREFIX == -* ]] && _arguments '-h[显示用法]' '--help[显示用法]' '--root[指定公司文件夹所在的根目录（默认取配置）]:目录:_files -/' '--json[输出 JSON]' && ret=0
     return ret
   fi
@@ -108,7 +151,7 @@ _project() {
       '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
       '::关键词: ' \
       '(--view)--view[指定视图（默认全部）]:视图:((全部\:'\''全部项目，含简单、已暂停和未接管的'\'' 最近使用\:'\''按最近查看和修改的时间排列，不含已暂停'\'' 待处理\:'\''有缺失、逾期、待确认等事项的，不含已暂停'\'' 进行中\:'\''跟进中、待实施、实施中和待验收的标准项目'\'' 已归档\:'\''已竣工、未成交和已终止的标准项目'\''))' \
-      '(--company)--company[仅列出该公司的项目]:公司: ' \
+      '(--company)--company[仅列出该公司的项目]:公司:_project_companies' \
       '(--city)--city[仅列出该城市的项目]:城市: ' \
       '(--status)--status[仅列出该状态的项目]:状态:((跟进中\:'\''前期跟进，还没成交'\'' 待实施\:'\''已成交，正式立项'\'' 实施中\:'\''正在采购、安装或调试'\'' 待验收\:'\''安装完成，等待验收'\'' 已竣工\:'\''验收通过'\'' 未成交\:'\''没有成交，不再跟进'\'' 已暂停\:'\''暂时停工，保留所处阶段'\'' 已终止\:'\''中途终止，不再实施'\'' 简单\:'\''仅记录资料的项目'\'' 未接管\:'\''还没有纳入管理的文件夹'\''))' \
       '(--category)--category[仅列出该类别的项目（如 智慧消防）]:类别:((智慧消防\:'\''火灾报警、物联网消防等'\'' 弱电智能化\:'\''网络、安防、广播等，可多选子系统'\''))' \
@@ -119,7 +162,7 @@ _project() {
       '(-h --help)--help[显示用法]' \
       '(--root)--root[指定公司文件夹所在的根目录（默认取配置）]:目录:_files' \
       '(--json)--json[输出 JSON]' \
-      ':项目: ' ;;
+      '::项目:_project_names' ;;
     new) _arguments -s '(-h --help)-h[显示用法]' \
       '(-h --help)--help[显示用法]' \
       '(--root)--root[指定公司文件夹所在的根目录（默认取配置）]:目录:_files' \
@@ -129,7 +172,7 @@ _project() {
       '(-n --dry-run)-n[仅预览改动，不执行]' \
       '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
       '::城市_项目名: ' \
-      '(--company)--company[指定所属公司（根目录下已有的文件夹名）]:公司: ' \
+      '(--company)--company[指定所属公司（根目录下已有的文件夹名）]:公司:_project_companies' \
       '(--mode)--mode[指定管理模式（每次新建都要选）]:模式:((简单\:'\''仅记录项目资料'\'' 标准\:'\''按模板核对阶段资料'\'' 跳过\:'\''暂不选择，以后再定'\''))' \
       '(--category)--category[指定项目类别（标准模式必填）]:类别:((智慧消防\:'\''火灾报警、物联网消防等'\'' 弱电智能化\:'\''网络、安防、广播等，可多选子系统'\''))' \
       '(--systems)--systems[指定弱电子系统（逗号分隔，如 视频监控,门禁管理）]:子系统:_project_systems' \
@@ -142,7 +185,7 @@ _project() {
       '(-y --yes)--yes[跳过确认，直接执行]' \
       '(-n --dry-run)-n[仅预览改动，不执行]' \
       '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
-      '*:项目: ' \
+      '*:项目:_project_names' \
       '(--all)--all[接管全部未接管的文件夹]' \
       '(--mode)--mode[指定管理模式]:模式:((简单\:'\''仅记录项目资料'\'' 标准\:'\''按模板核对阶段资料'\'' 跳过\:'\''暂不选择，以后再定'\''))' \
       '(--category)--category[指定项目类别（默认推测）]:类别:((智慧消防\:'\''火灾报警、物联网消防等'\'' 弱电智能化\:'\''网络、安防、广播等，可多选子系统'\''))' \
@@ -156,7 +199,7 @@ _project() {
       '(-y --yes)--yes[跳过确认，直接执行]' \
       '(-n --dry-run)-n[仅预览改动，不执行]' \
       '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
-      ':项目: ' \
+      ':项目:_project_names' \
       '*--set[修改字段（可重复，值留空为清除）]:字段=值:_project_fields' \
       '(--status)--status[修改状态并引导后续事项（不移动文件夹）]:状态:((跟进中\:'\''前期跟进，还没成交'\'' 待实施\:'\''已成交，正式立项'\'' 实施中\:'\''正在采购、安装或调试'\'' 待验收\:'\''安装完成，等待验收'\'' 已竣工\:'\''验收通过'\'' 未成交\:'\''没有成交，不再跟进'\'' 已暂停\:'\''暂时停工，保留所处阶段'\'' 已终止\:'\''中途终止，不再实施'\''))' \
       '(--mode)--mode[切换管理模式（保留已有数据）]:模式:((简单\:'\''仅记录项目资料'\'' 标准\:'\''按模板核对阶段资料'\''))' \
@@ -171,8 +214,8 @@ _project() {
       '(-h --help)--help[显示用法]' \
       '(--root)--root[指定公司文件夹所在的根目录（默认取配置）]:目录:_files' \
       '(--json)--json[输出 JSON]' \
-      '*:项目: ' \
-      '(--company)--company[仅检查该公司的项目]:公司: ' \
+      '*:项目:_project_names' \
+      '(--company)--company[仅检查该公司的项目]:公司:_project_companies' \
       '*--kind[仅列出该类事项（可重复）]:事项:((读取错误\:'\''概览读不出或取值不对'\'' 缺失\:'\''当前阶段缺少的资料'\'' 逾期\:'\''已过计划日期'\'' 临近\:'\''即将到期'\'' 偏差\:'\''实际与计划日期相差过大'\'' 待登记\:'\''状态变更后还没处理的事项'\'' 待确认\:'\''推测的字段和概览里手工改的内容'\'' 失效链接\:'\''概览里指向的文件不在'\'' 长期未跟进\:'\''很久没有更新'\''))' ;;
     add) _arguments -s '(-h --help)-h[显示用法]' \
       '(-h --help)--help[显示用法]' \
@@ -182,7 +225,7 @@ _project() {
       '(-y --yes)--yes[跳过确认，直接执行]' \
       '(-n --dry-run)-n[仅预览改动，不执行]' \
       '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
-      ':项目: ' \
+      ':项目:_project_names' \
       '*:文件:_files' \
       '(--as)--as[指定归档后的名称（如 合同）]:资料名: ' \
       '(--kind)--kind[指定命名方式（默认内部）]:命名:((内部\:'\''使用短名，如 合同.docx'\'' 对外\:'\''文件名前加项目名'\'' 客户原件\:'\''保留原文件名'\''))' \
@@ -208,7 +251,7 @@ _project() {
       '(-y --yes)--yes[跳过确认，直接执行]' \
       '(-n --dry-run)-n[仅预览改动，不执行]' \
       '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
-      ':项目: ' \
+      ':项目:_project_names' \
       '::动作:((show\:'\''查看进度'\'' mode\:'\''切换进度模式（无、简单、完整）'\'' set\:'\''添加或更新一项（名称 字段=值…）'\'' remove\:'\''删除一项'\'' export\:'\''导出 Excel'\'' import\:'\''回填 Excel（先比较差异）'\'' link\:'\''关联 Obsidian 笔记（- 为取消）'\''))' \
       '*:内容:_project_item' \
       '(-o --output)-o[指定导出位置（不覆盖已有文件）]:文件:_files' \
@@ -225,7 +268,7 @@ _project() {
       '(-y --yes)--yes[跳过确认，直接执行]' \
       '(-n --dry-run)-n[仅预览改动，不执行]' \
       '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
-      ':项目: ' \
+      ':项目:_project_names' \
       '(--overview)--overview[打开 项目概览.md]' \
       '(--print)--print[仅显示路径，不打开]' \
       '(--tool)--tool[在项目目录里运行外部命令（如 --tool doc -- list）]:命令:((doc\:'\''合同、报价单等文档'\'' device\:'\''设备入库、台账和验收'\'' tidy\:'\''整理和查找文件'\''))' \
@@ -238,7 +281,7 @@ _project() {
       '(-y --yes)--yes[跳过确认，直接执行]' \
       '(-n --dry-run)-n[仅预览改动，不执行]' \
       '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
-      '*:项目: ' \
+      '*:项目:_project_names' \
       '(--init)--init[生成用户配置（不覆盖已有配置）]' \
       '*--set[修改配置项（可重复，如 根目录=~/Work）]:键=值:_project_keys' \
       '(--upgrade)--upgrade[比较项目与现行模板的差异（指定项目或 --all 时升级，保留个性化内容）]' \
@@ -248,7 +291,7 @@ _project() {
       '(-h --help)--help[显示用法]' \
       '(--root)--root[指定公司文件夹所在的根目录（默认取配置）]:目录:_files' \
       '(--json)--json[输出 JSON]' \
-      '::项目: ' \
+      '::项目:_project_names' \
       '(--limit)--limit[指定最多显示的条数（默认 20）]:条数: ' \
       '(--steps)--steps[列出每一步改动]' ;;
     undo) _arguments -s '(-h --help)-h[显示用法]' \
@@ -260,6 +303,19 @@ _project() {
       '(-n --dry-run)-n[仅预览改动，不执行]' \
       '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
       '::编号: ' ;;
+    help) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--root)--root[指定公司文件夹所在的根目录（默认取配置）]:目录:_files' \
+      '(--json)--json[输出 JSON]' \
+      '*:任务:((立项\:'\''新建客户项目'\'' 资料\:'\''归档合同并检查缺件'\'' 进度\:'\''跟进项目状态和验收'\''))' ;;
+    capabilities) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--root)--root[指定公司文件夹所在的根目录（默认取配置）]:目录:_files' \
+      '(--json)--json[输出 JSON]' ;;
+    doctor) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--root)--root[指定公司文件夹所在的根目录（默认取配置）]:目录:_files' \
+      '(--json)--json[输出 JSON]' ;;
   esac
 }
 

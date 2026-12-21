@@ -48,9 +48,9 @@ def test_numbered_menu(monkeypatch, capsys, work):
     monkeypatch.setattr(tui, "fzf_ready", lambda: False)
     answers = iter(["/开工", "1", "1", "q"])
     monkeypatch.setattr("builtins.input", lambda *_: next(answers))
-    assert cli.main([]) == 0
+    assert tui.run(config.load()) == 0
     out = capsys.readouterr().out
-    assert "搜索：开工" in out and "施工 · 开工报告" in out
+    assert "搜索：开工" in out and "开工报告  ·  施工" in out
 
 
 @pytest.mark.skipif(not shutil.which("zsh"), reason="没有 zsh")

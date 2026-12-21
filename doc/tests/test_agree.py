@@ -13,7 +13,7 @@ import openpyxl
 import pytest
 from docx import Document
 
-from doc import cli, convert, db, describe, keychain, tui
+from doc import cli, convert, db, describe, keychain
 
 
 def tree(root: Path) -> dict:
@@ -191,36 +191,25 @@ def test_status_without_a_terminal(run, js, work, tmp_path, monkeypatch):
     assert "doc config restore" in run()
 
 
-def test_interface_shows_the_same_status(run, monkeypatch):
+def test_terminal_prints_usage_and_returns(run, monkeypatch):
     monkeypatch.delenv("DOC_WORK")
     monkeypatch.setattr(cli, "tty", lambda: True)
-    monkeypatch.setattr(tui, "fzf_ready", lambda: False)
-    monkeypatch.setattr("builtins.input", lambda *_: "q")
+    monkeypatch.setattr("builtins.input", lambda *_: pytest.fail("不应等待输入"))
     out = run()
-    assert "还没有设置" in out and "^G 设置根目录" in out
-    assert {"root", "init"} <= set(tui.GLOBAL)
+    assert "还没有设置" in out and "doc help" in out and "doc form" in out
+    assert "^G" not in out
 
 
-@pytest.mark.skipif(not tui.fzf_ready(), reason="没有 fzf 0.58+")
-def test_real_fzf_shows_status(tmp_path):
+def test_terminal_exits_without_input():
     main, side = pty.openpty()
-    env = {k: v for k, v in os.environ.items() if not k.startswith("FZF") and k != "ZSH_UI_DIR"} | {"TERM": "xterm-256color", "LANG": "en_US.UTF-8"}
-    subprocess.run(["stty", "cols", "180", "rows", "40"], stdin=side, check=True)
-    p = subprocess.Popen([sys.executable, "-m", "doc"], stdin=side, stdout=side, stderr=side, env=env, start_new_session=True)
-    os.close(side)
-    import select
-    import time
-    out, end = b"", time.monotonic() + 30
     try:
-        while "新建基础资料" not in re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "", out.decode(errors="ignore")):
-            assert time.monotonic() < end, out.decode(errors="replace")
-            if select.select([main], [], [], 0.2)[0]:
-                out += os.read(main, 65536)
+        got = subprocess.run([sys.executable, "-m", "doc"], stdin=side, stdout=side,
+                             stderr=subprocess.PIPE, timeout=10, start_new_session=True)
+        assert got.returncode == 0
+        assert "doc help" in os.read(main, 65536).decode()
     finally:
-        p.kill()
-        p.wait()
         os.close(main)
-    assert "下一步" in out.decode(errors="ignore")
+        os.close(side)
 
 
 # ── 给 can 的说明和补全 ─────────────────────────────
@@ -254,3 +243,23 @@ def test_examples_effects_and_flags(run):
 def test_completion_both_forms(run):
     assert run("--print-completion") == run("--print-completion", "zsh")
     run("--print-completion", "bash", code=2)
+
+
+def test_local_help(run, js, tmp_path):
+    from doc import guide
+
+    before = tree(tmp_path)
+    parser = cli.parser()
+    for topic, (_, steps, _) in guide.FLOWS.items():
+        out = run("help", topic)
+        for _, line in steps:
+            assert line in out
+            args = parser.parse_args(shlex.split(line)[1:])
+            assert args.command != "ask" and not getattr(args, "agent", None)
+    assert "doc quote edit" in run("help", "改价")
+    assert "doc convert" in run("help", "合并", "PDF")
+    assert js("help", "quote", "edit")["匹配"][0]["命令"] == "doc quote edit"
+    assert "不支持 doc fill" in run("show", "通知")
+    assert "doc fill 会议纪要 --example" in run("show", "会议纪要")
+    assert "没找到" in run("help", "不存在的任务", code=2)
+    assert tree(tmp_path) == before

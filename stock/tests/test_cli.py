@@ -141,8 +141,8 @@ def test_errors_are_chinese(sh):
 
 # ── 帮助 ──
 
-def test_fourteen_commands():
-    assert list(describe.subs(TOP).choices) == list(cli.COMMANDS) and len(cli.COMMANDS) == 14
+def test_public_commands():
+    assert list(describe.subs(TOP).choices) == list(cli.COMMANDS) and len(cli.COMMANDS) == 17
 
 
 def every_text():

@@ -158,3 +158,12 @@ def test_tab_lists_commands_under_their_group(line, groups, tmp_path):
     rows = [m.group(1) for x in lines if (m := re.match(r"([a-z]+) +-- ", x)) or (m := re.fullmatch(f"({'|'.join(groups)})", x))]
     assert rows == [x for title, names in groups.items() for x in (title, *names)], seen
     assert len({x.index(" -- ") for x in lines if re.match(r"[a-z]+ +-- ", x)}) == 1, seen  # 各组的说明对齐在同一列
+
+
+@pytest.mark.skipif(not shutil.which("zsh"), reason="没有 zsh")
+def test_local_cli_topics_and_fields(tmp_path):
+    assert "验收" in tab("doc help ", tmp_path)
+    templates = tab("doc fill ", tmp_path)
+    assert "会议纪要" in templates and "通知" not in templates
+    fields = tab("doc fill 会议纪要 纪要.docx --set ", tmp_path)
+    assert "议题" in fields and "会议时间" in fields and "主持人" in fields

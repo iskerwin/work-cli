@@ -279,9 +279,9 @@ def test_job_is_only_turned_on_for_the_installed_new_tool(box):
     assert not plist.exists()
 
 
-def test_only_eight_commands_show(box):
+def test_public_commands_show(box):
     tree = json.loads(box.run("--describe-commands"))["commands"]
-    assert [n["path"] for n in tree] == ["reimb", *(f"reimb {c}" for c in ("collect", "import", "sort", "pack", "archive", "check", "folder", "config"))]
+    assert [n["path"] for n in tree] == ["reimb", *(f"reimb {c}" for c in ("help", "capabilities", "list", "show", "history", "doctor", "template", "collect", "import", "sort", "pack", "archive", "check", "folder", "config"))]
     for text in (box.run("-h"), box.run("--print-completion", "zsh"), box.run("--describe-commands")):
         assert "_daily" not in text
     paths = {n["path"] for n in tree}
@@ -668,3 +668,32 @@ def test_real_recognition_tells_a_plain_picture_from_no_service(tmp_path, monkey
     monkeypatch.setattr(invoice.subprocess, "run", lambda cmd, **k: real(["sandbox-exec", "-p", "(version 1)(allow default)(deny mach-lookup)", *cmd], **k))
     with pytest.raises(invoice.Unseen):
         invoice.see(data, ".png")
+
+
+def test_month_review_without_ai(box, tmp_path):
+    assert "配票" in box.run("help", "配票")
+    assert "设置" in box.run("doctor")
+    assert not json.loads(box.run("capabilities", "--json"))["外部模型"]
+    box.give((1, "300"), (2, "300"))
+    f = sheet(tmp_path / "202611.xlsx", ("2026-11-06", 300, "餐费", "发票"))
+    before = box.rec
+    assert "选 1–" not in box.talk("import", f, "-n", say=["1", "n"])
+    preview = json.loads(box.run("import", f, "-n", "--json"))
+    assert not preview["已执行"] and len(preview["待配"]["202611"][0]["候选"]) == 2
+    assert before == box.rec
+    box.run("import", f, "-y")
+    assert "202611" in box.run("_tab", "month")
+    assert number(1) in box.run("_tab", "pick")
+    assert r":月份\:行号=票号:_reimb_pick" in box.run("--print-completion", "zsh")
+    assert "300.00" in box.run("list")
+    info = json.loads(box.run("show", "202611", "--json"))
+    assert info["待配"] == 1 and info["待选"][0]["行号"] == 2
+    box.run("sort", "202611", "--pick", "202611:2=" + number(1), "-y")
+    assert json.loads(box.run("--json", "show", "202611"))["待配"] == 0
+    assert "sort" in box.run("history")
+    out = tmp_path / "模板.xlsx"
+    box.run("template", "-o", out, "-n")
+    assert not out.exists()
+    box.run("template", "-o", out, "-y")
+    assert out.is_file()
+    box.run("template", "-o", out, "-y", ok=1)

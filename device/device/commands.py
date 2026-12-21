@@ -52,7 +52,7 @@ def cmd_list(a) -> int:
     if a.目录:
         folder = Path(a.目录).expanduser().resolve()
         if not folder.is_dir():
-            raise DeviceError(f'找不到目录：{folder}')
+            folder = ui.locate(a, a.目录)
         project = paths.project_of(folder) or folder
         found = [] if a.files else lb.where(project) if (folder == project or paths.project_of(folder) == project) else []
         if found and not legacy.is_old_list(found[0]) and not a.files:

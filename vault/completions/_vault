@@ -14,17 +14,20 @@ _vault() {
     local curcontext="${curcontext%:*}:local-ordered"
     local -a found labels
     found=( add get list )
-    labels=( 'add      -- 加密保存文件，逐项核对（默认保留原件）' 'get      -- 取回文件到指定位置（得到明文）' 'list     -- 列出加密映像中的文件名' )
+    labels=( 'add           -- 加密保存文件，逐项核对（默认保留原件）' 'get           -- 取回文件到指定位置（得到明文）' 'list          -- 列出加密映像中的文件名' )
     compadd -V '密钥存取' -X '密钥存取' -l -d labels -a found && ret=0
     found=( open close status )
-    labels=( 'open     -- 解锁加密映像并在访达中打开' 'close    -- 推出加密映像（不强制）' 'status   -- 查看映像是否可用、是否打开（不解锁）' )
+    labels=( 'open          -- 解锁加密映像并在访达中打开' 'close         -- 推出加密映像（不强制）' 'status        -- 查看映像是否可用、是否打开（不解锁）' )
     compadd -V '映像访问' -X '映像访问' -l -d labels -a found && ret=0
     found=( check )
-    labels=( 'check    -- 按名称查找散落的密钥文件（不读内容）' )
+    labels=( 'check         -- 按名称查找散落的密钥文件（不读内容）' )
     compadd -V '密钥排查' -X '密钥排查' -l -d labels -a found && ret=0
     found=( create backup restore )
-    labels=( 'create   -- 新建加密映像（不覆盖已有文件）' 'backup   -- 备份整个加密映像（需先推出）' 'restore  -- 将备份恢复为另一份映像（不替换原映像）' )
+    labels=( 'create        -- 新建加密映像（不覆盖已有文件）' 'backup        -- 备份整个加密映像（需先推出）' 'restore       -- 将备份恢复为另一份映像（不替换原映像）' )
     compadd -V '映像管理' -X '映像管理' -l -d labels -a found && ret=0
+    found=( help capabilities doctor )
+    labels=( 'help          -- 按任务或命令查步骤' 'capabilities  -- 列出可用命令和流程' 'doctor        -- 检查命令和配套程序' )
+    compadd -V '使用说明' -X '使用说明' -l -d labels -a found && ret=0
     return ret
   fi
   [[ $state == rest ]] || return ret
@@ -105,6 +108,19 @@ _vault() {
       '(-y --yes)--yes[跳过确认，直接执行]' \
       ':备份:_files -g "*.dmg(-.)"' \
       ':目标:_files' ;;
+    help) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--image)--image[指定加密映像（默认取配置，再默认 ~/Documents/密钥｜Vault.dmg）]:映像:_files -g "*.dmg(-.)"' \
+      '(--json)--json[输出 JSON]' \
+      ':任务:((保存\:加密保存恢复码 取回\:取回文件并关闭映像 备份\:备份加密映像))' ;;
+    capabilities) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--image)--image[指定加密映像（默认取配置，再默认 ~/Documents/密钥｜Vault.dmg）]:映像:_files -g "*.dmg(-.)"' \
+      '(--json)--json[输出 JSON]' ;;
+    doctor) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--image)--image[指定加密映像（默认取配置，再默认 ~/Documents/密钥｜Vault.dmg）]:映像:_files -g "*.dmg(-.)"' \
+      '(--json)--json[输出 JSON]' ;;
   esac
 }
 

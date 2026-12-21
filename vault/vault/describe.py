@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from . import usage
 import json
 import re
 from pathlib import Path
@@ -22,11 +23,14 @@ MOVED = {"vault ls": "vault list"}
 EFFECT = {"list": "read", "status": "read", "check": "read", "add": "new,move", "get": "new", "create": "new", "backup": "new", "restore": "new", "open": "open", "close": "open"}
 
 
+EFFECT.update(dict.fromkeys(usage.COMMANDS, "read"))
+
+
 def tasks() -> list[dict]:
     here = Path(__file__)
     source = "~/" + str(here.relative_to(Path.home())) if here.is_relative_to(Path.home()) else str(here)
     return [{"group": "加密资料", "task": t, "how": "run", "run": run, "keywords": k, **({"then": then} if then else {}), "source": f"{source}:{n}"}
-            for n, (t, run, k, then) in enumerate(TASKS, 10)]
+            for n, (t, run, k, then) in enumerate(TASKS, 11)]
 
 
 def subs(top: argparse.ArgumentParser) -> argparse._SubParsersAction:
@@ -78,6 +82,8 @@ def completion(top: argparse.ArgumentParser) -> str:
         return re.sub(r"([\[\]:\\])", r"\\\1", text)
 
     def values(x: argparse.Action) -> str:
+        if x.dest == "topic":
+            return "((" + " ".join(f"{k}\\:{v}" for k, v in usage.TOPICS.items()) + "))"
         return "_files -/" if x.metavar == "目录" else "_files" if x.metavar in ("文件", "目标") else "_files -g \"*.dmg(-.)\"" if x.metavar in ("映像", "备份") else " "
 
     def specs(p: argparse.ArgumentParser) -> list[str]:

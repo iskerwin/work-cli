@@ -14,6 +14,10 @@
 | [vault](vault/) | 在 macOS 加密映像中保管文件 |
 | [deck](deck/) | 制作演示文稿、归档素材和构建课件 |
 
+## 查用法
+
+直接输入工具名看常用任务或现状。输入 `工具名 help` 查看任务，输入 `工具名 help 任务` 查看操作顺序和核对方法。命令、选项和业务对象用 Tab 补全。脚本用 `工具名 capabilities --json` 查看接口，用 `工具名 doctor` 检查本机环境。
+
 ## 安装
 
 已部署 dotfiles 的机器可按需安装。每个命令使用所在目录的 `.python-version` 和 `uv.lock`，只安装运行依赖。
@@ -33,6 +37,8 @@ constraints=$(uv export --locked --no-default-groups --no-emit-project --no-hash
 用 `uv tool uninstall doc` 单独卸载。全量同步会重新装回清单内缺少的工具。可编辑安装随源码更新，依赖变化后重新同步。各工具通过命令行和文件交接，联动功能需要相应的命令已安装。
 
 ## 开发
+
+七个工具的只读查询入口由 `tools/usage.py` 维护。各包的 `recipes.py` 描述业务步骤、核对方法和本机检查。修改共用入口后运行 `uv run --no-project tools/sync_usage.py`，加 `--check` 检查副本。安装后的工具在本包内读取帮助，不要求同级仓库或其他工具。
 
 ```zsh
 cd doc

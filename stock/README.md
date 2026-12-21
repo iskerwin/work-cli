@@ -2,9 +2,15 @@
 
 采购、库存、结算和内部成本管理。多家公司共用一套物品库，个人在本机使用。独立的 uv 项目，只通过公开命令行和文件与 project、device、doc、reimb 交接。
 
+## 按任务操作
+
+运行 `stock help 建账` 看步骤和核对方法。也可查采购、库存。在物品、公司、位置、供应商或采购单参数处按 Tab。输入 `stock help inventory receive` 查看收货参数。
+
+`stock doctor` 查看本机条件，`stock capabilities --json` 输出命令、参数、示例和任务步骤。
+
 ```sh
 uv sync --offline --frozen
-uv run --offline --frozen stock            # 选择界面，顶部是现状和下一步；新库会先引导添加公司、仓库、供应商和物品
+uv run --offline --frozen stock            # 查看现状和下一步
 uv run --offline --frozen stock -h
 uv run --offline --frozen pytest           # 只用临时目录和合成数据
 ```

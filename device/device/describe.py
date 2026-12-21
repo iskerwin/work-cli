@@ -3,6 +3,7 @@ _complete 给补全脚本动态取设备、照片和项目。安装到 PATH 后 
 from __future__ import annotations
 
 import argparse
+from . import usage
 import json
 import re
 import sys
@@ -66,6 +67,9 @@ ABOUT = {
 }
 
 
+ABOUT.update({key: ("read", False, examples) for key, examples in usage.EXAMPLES.items()})
+
+
 def shown(name: str) -> str:
     """-h 里的示例一节。"""
     return "示例\n" + "\n".join(f"  {x}" for x in ABOUT[name][2])
@@ -74,8 +78,8 @@ def shown(name: str) -> str:
 def tasks() -> list[dict]:
     here = Path(__file__)
     source = "~/" + str(here.relative_to(Path.home())) if here.is_relative_to(Path.home()) else str(here)
-    return [{"group": "设备", "task": t, "how": "run", "run": run, "keywords": k, **({"then": then} if then else {}), "source": f"{source}:12"}
-            for t, run, k, then in TASKS]
+    return [{"group": "设备", "task": t, "how": "run", "run": run, "keywords": k, **({"then": then} if then else {}), "source": f"{source}:{n}"}
+            for n, (t, run, k, then) in enumerate(TASKS, 13)]
 
 
 def _sub(top):
@@ -143,6 +147,8 @@ def completion(top: argparse.ArgumentParser) -> str:
         return "((" + " ".join(f"{esc(k)}\\:{q(v)}" for k, v in table.items()) + "))"
 
     def values(x):
+        if x.dest == "topic":
+            return offer(usage.TOPICS)
         if getattr(x, "fields", None):
             return "_device_fields"
         if getattr(x, "keys", None):
@@ -154,6 +160,8 @@ def completion(top: argparse.ArgumentParser) -> str:
         table = getattr(x, "words", None)
         if table:
             return offer(table)
+        if x.dest in ("项目", "projects", "目录", "目标", "project"):
+            return "_device_projects"
         if x.dest in ("项目", "projects", "目录", "目标", "project", "来源", "root"):
             return "_files -/"
         return "_files" if x.type is Path or x.metavar in ("文件", "模板文件", "合同文件", "结果表", "清单") else " "
@@ -169,12 +177,14 @@ def completion(top: argparse.ArgumentParser) -> str:
             "  if compset -P '(根目录|模板)='; then _files; return; fi",
             "  if compset -P '*='; then _message 值; return; fi", "  _describe -t keys 键 found -S '='", "}",
             "# 设备和照片按命令行里第一个目录动态取（device _complete 只读，不改文件）",
-            "_device_where() { local w; for w in ${words[2,-1]}; do [[ $w != -* && -d ${~w} ]] && { print -r -- ${~w}; return; }; done }",
-            "_device_devices() {", "  local -a found; found=( ${(f)\"$(command device _complete devices \"$(_device_where)\" 2>/dev/null)\"} )",
+            "_device_projects() {", '  local -a names; names=(${(f)"$(command device _complete projects "$device_root" "$cmd" 2>/dev/null)"})',
+            "  compadd -a names", "  _files -/", "}",
+            "_device_where() { local w; for w in ${words[2,-1]}; do [[ $w != -* && $w != $device_root ]] && { print -r -- $w; return; }; done }",
+            "_device_devices() {", "  local -a found; found=( ${(f)\"$(command device _complete devices \"$(_device_where)\" \"$device_root\" 2>/dev/null)\"} )",
             "  _describe -t devices 设备 found", "}",
             "_device_photos() {", "  local -a found; found=( ${(f)\"$(command device _complete photos \"$(_device_where)\" 2>/dev/null)\"} )",
             "  _describe -t photos 照片 found", "}", "",
-            "_device() {", "  if (( CURRENT == 2 )); then", "    local ret=1", *grouped(cli.GROUPS, {c.dest: c.help for c in sub._choices_actions}, q),
+            "_device() {", '  local device_root="" i', '  for (( i=2; i<CURRENT; i++ )); do [[ $words[i] == --root ]] && device_root=$words[i+1]; done', "  if (( CURRENT == 2 )); then", "    local ret=1", *grouped(cli.GROUPS, {c.dest: c.help for c in sub._choices_actions}, q),
             "    [[ $PREFIX == -* ]] && _arguments " + " ".join(q(f"{o}[{esc(x.help)}]" + ("" if x.nargs == 0 else f":{esc(x.metavar)}:_files -/"))
                                                                for x in top._actions for o in x.option_strings) + " && ret=0",
             "    return ret", "  fi", "  local cmd=$words[2]", "  shift words; (( CURRENT-- ))", "  case $cmd in"]
@@ -197,10 +207,26 @@ def complete(args: list[str]) -> int:
     """device _complete devices|photos <目录>：每行 值:说明，给补全用；出错时安静地什么都不给。"""
     from . import listbook as lb, photos, records as rec
 
+    if args[:1] == ["projects"]:
+        from collections import Counter
+        from . import company, rules
+        root = rules.root(args[1] if len(args) > 1 else "")
+        if root and root.is_dir():
+            paths = company.all_projects(root)
+            counts = Counter(p.name for p in paths)
+            for p in paths:
+                value = p.name if args[2:3] != ["show"] and counts[p.name] == 1 and not Path(p.name).exists() else str(p)
+                if value.isprintable():
+                    print(value)
+        return 0
     if len(args) < 2 or not args[1]:
         return 0
     kind, folder = args[0], Path(args[1]).expanduser()
     try:
+        if kind == "devices" and not folder.is_dir():
+            from argparse import Namespace
+            from . import ui
+            folder = ui.locate(Namespace(root=args[2] if len(args) > 2 else None), args[1])
         if kind == "devices" and ((folder / rec.NAME).is_file()):
             for line in rec.choices(folder):
                 v, _, d = line.partition("\t")

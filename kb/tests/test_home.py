@@ -167,7 +167,7 @@ def test_every_node_has_examples_that_parse(run):
             a = cli.arguments(shlex.split(x)[1:])
             assert n["path"] in ("kb", f"kb {a.command}")
     marks = {n["path"].partition(" ")[2]: (n["effect"], n["undo"]) for n in nodes}
-    assert {k for k, v in marks.items() if v[0] == "read"} == {"", "find", "show", "open", "list", "lookup", "history"}
+    assert {k for k, v in marks.items() if v[0] == "read"} == {"", "find", "show", "open", "list", "lookup", "history", "help", "doctor", "capabilities"}
     assert marks["refresh"] == ("new,rewrite", True) and marks["export"] == ("new", False) and marks["undo"][1] is False
 
 

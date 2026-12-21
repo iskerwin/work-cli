@@ -9,9 +9,9 @@ from conftest import snapshot
 from project import ProjectError, config, journal, naming, overview
 
 
-def test_twelve_commands():
+def test_public_commands():
     from project import cli
-    assert list(cli.COMMANDS) == "list show new adopt edit check add progress open config history undo".split()
+    assert list(cli.COMMANDS) == "list show new adopt edit check add progress open config history undo help capabilities doctor".split()
 
 
 def test_overview_keeps_unknown_fields_comments_and_text():
@@ -250,7 +250,7 @@ def test_describe_matches_what_can_reads(run):
     from project import cli
     nodes = json.loads(run("--describe-commands"))["commands"]
     paths = [n["path"] for n in nodes]
-    assert len(paths) == len(set(paths)) == 13 and all(n["desc"] and n["help"] for n in nodes)
+    assert len(paths) == len(set(paths)) == len(cli.COMMANDS) + 1 and all(n["desc"] and n["help"] for n in nodes)
     assert "--describe" in cli.parser().format_help() and "--describe" in nodes[0]["help"]
     for n in nodes:
         assert re.split(r"\s+[<\[]", n["usage"], maxsplit=1)[0] == n["path"]

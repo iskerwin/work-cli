@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from . import usage
 import json
 import re
 from pathlib import Path
@@ -64,6 +65,28 @@ def grouped(groups, about: dict[str, str], quote, pad: str = "    ") -> list[str
     return [pad + x for x in out]
 
 
+def complete(kind, args):
+    """只用范围内的已有索引，条目以标识补全。"""
+    from . import config, store
+    flags = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    flags.add_argument("--company", action="append")
+    flags.add_argument("--level", default="内部", choices=config.LEVELS)
+    opts, _ = flags.parse_known_args(args)
+    cfg = config.load()
+    scope = cfg.scope(opts.company, opts.level)
+    if kind == "company":
+        for name in cfg.companies:
+            print(name)
+    elif kind == "library":
+        for lib in scope.libraries:
+            print(lib.name)
+    else:
+        for ident, title in store.cached_titles(scope):
+            if ident.isprintable() and title.isprintable():
+                print(f"{ident}:{title}")
+    return 0
+
+
 def completion(top: argparse.ArgumentParser) -> str:
     """命令、选项和每个固定词都带说明。只补固定词，不读配置和索引：补全不看范围，列出库名或标题会漏。"""
     from . import cli, notes
@@ -83,6 +106,10 @@ def completion(top: argparse.ArgumentParser) -> str:
         return "((" + " ".join(f"{k}\\:{q(v)}" for k, v in table.items()) + "))"
 
     def values(command: str, x: argparse.Action) -> str:
+        if x.dest == "topic":
+            return offer(usage.TOPICS)
+        if x.dest in ("item", "items", "target", "company", "library"):
+            return "_kb_cached " + x.dest
         if x.dest == "set":
             return "_kb_fields"
         if command == "config" and x.dest == "args":
@@ -98,7 +125,9 @@ def completion(top: argparse.ArgumentParser) -> str:
     out += ["  if compset -P '*='; then _message 值; return; fi", "  _describe -t fields 字段 fields -S '='", "}",
             "_kb_settings() {", words("found", cli.SETTING), "  [[ ${words[(r)set]-} == set ]] || { _message 库名; return }",
             "  if compset -P '(项目库.*|导出目录)='; then _files -/; return; fi", "  if compset -P '*='; then _message 值; return; fi", "  _describe -t settings 设置 found -S '='", "}", "",
-            "_kb() {"]
+            "_kb_cached() {", '  local -a rows; rows=(${(f)"$(command kb _complete "$1" "${kb_args[@]}" 2>/dev/null)"})',
+            '  case $1 in company|library) compadd -a rows ;; *) _describe -t items 条目 rows ;; esac', "}",
+            "_kb() {", '  local -a kb_args=("${words[@]}")']
     top_options = [q(f"{'' if x.nargs == 0 else '*'}{o}[{esc(x.help)}]" + ("" if x.nargs == 0 else f":{x.metavar}:{values('', x)}")) for x in top._actions if x.help != argparse.SUPPRESS for o in x.option_strings]
     # 公共选项也可以写在命令前面（kb --level 机密 find …），所以命令不一定是第二个词
     out += ["  local curcontext=$curcontext state line ret=1", "  typeset -A opt_args",

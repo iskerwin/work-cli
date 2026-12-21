@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from . import usage
 import json
 import re
 from pathlib import Path
@@ -96,10 +97,14 @@ EXAMPLES = {
 }
 
 
+READS.update(usage.COMMANDS)
+EXAMPLES.update({f"stock {key}": lines for key, lines in usage.EXAMPLES.items()})
+
+
 def tasks() -> list[dict]:
     here = Path(__file__)
     source = "~/" + str(here.relative_to(Path.home())) if here.is_relative_to(Path.home()) else str(here)
-    return [{"group": "采购库存", "task": t, "how": "run", "run": run, "keywords": k, **({"then": then} if then else {}), "source": f"{source}:10"} for t, run, k, then in TASKS]
+    return [{"group": "采购库存", "task": t, "how": "run", "run": run, "keywords": k, **({"then": then} if then else {}), "source": f"{source}:{n}"} for n, (t, run, k, then) in enumerate(TASKS, 11)]
 
 
 def subs(p: argparse.ArgumentParser) -> argparse._SubParsersAction | None:
@@ -149,6 +154,28 @@ def grouped(groups, about: dict[str, str], quote, pad: str = "    ") -> list[str
     return [pad + x for x in out]
 
 
+def complete(kind):
+    """读取本机已登记的名称和有效单号，不建库，不写入价格和账户信息。"""
+    import sqlite3
+    from contextlib import closing
+    from . import db
+
+    path = db.db_path()
+    if not path.is_file():
+        return 0
+    tables = {"物品": "item", "公司": "company", "位置": "location", "供应商": "supplier", "项目": "project"}
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.2)) as con:
+        for key, table in tables.items():
+            if key == kind or kind == "编号" and key in ("物品", "项目", "供应商"):
+                for name, in con.execute(f"SELECT name FROM {table} WHERE status='启用' ORDER BY name"):
+                    if name.isprintable():
+                        print(name)
+        if kind in ("采购单", "编号", "单号"):
+            for no, in con.execute("SELECT no FROM doc WHERE status='有效' AND (? != '采购单' OR kind='采购') ORDER BY id DESC LIMIT 200", (kind,)):
+                print(no)
+    return 0
+
+
 def completion(top) -> str:
     from . import cli
 
@@ -158,6 +185,8 @@ def completion(top) -> str:
         return bodies.setdefault(body, f"_stock_{len(bodies) + 1}")
 
     def values(x) -> str:
+        if x.dest == "topic":
+            return func(f"  local -a found=( {entries(usage.TOPICS)} )\n  _describe -V -t tasks 任务 found")
         if t := getattr(x, "words", None):
             return func(f"  local -a found=( {entries(t)} )\n  _describe -V -t values {quote(x.metavar)} found")
         if t := getattr(x, "fields", None):
@@ -170,6 +199,8 @@ def completion(top) -> str:
             return func(f"  if compset -P '*:*:'; then _message 分摊; elif compset -P '*=*:'; then\n    local -a found=( {entries(t)} )\n    _describe -V -t values 分摊方式 found\n  else _message '名称=金额'; fi")
         if t := getattr(x, "words_lead", None):
             return func(f"  if compset -P '*='; then _message 数值; return; fi\n  local -a found=( {entries(t)} )\n  _describe -V -t values 算法 found")
+        if x.metavar in ("物品", "公司", "位置", "供应商", "项目", "采购单", "编号", "单号"):
+            return func('  local -a vals; vals=(${(f)"$(command stock _complete ' + x.metavar + ' 2>/dev/null)"}); compadd -a vals')
         return "_files" if getattr(x, "files", False) else " "
 
     def esc(text: str) -> str:

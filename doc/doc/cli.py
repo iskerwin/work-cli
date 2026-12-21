@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,28 +16,37 @@ from pathlib import Path
 
 from . import DocError, agent, archive, books, bundle, checks, clauses, config, contracts, convert, db, finalize, journal, keychain, library, merge, money, quote, quotes
 from .config import Config
+from . import forms, guide, intake, local
 from .journal import Plan
 
 NOT_RUN = 3
 YES = ("y", "yes", "是")  # 其他回答和回车都算不同意
 COMMANDS = {
-    "list": "列出模板或档案", "show": "查看模板规则或档案详情", "new": "让模型按模板做一份文档", "edit": "修改档案的标题、状态、到期等",
+    "help": "按任务或关键词查命令和步骤",
+    "list": "列出模板或档案", "show": "查看模板规则或档案详情", "new": "在当前目录新建空白文档",
+    "format": "用标准样板整理报价、清单、验收单或方案", "extract": "提取合同信息、清单或条款（保留来源）",
+    "compare": "按名称、品牌、型号和单位核对两份清单", "export": "检查并另存 PDF（不发送）",
+    "info": "查本机生成记录和后续修改", "doctor": "检查模板、设置与可选工具",
+    "capabilities": "查看本机功能和命令参数", "style": "查看可用的 Word 样式", "edit": "修改档案的标题、状态、到期等",
     "ask": "让模型处理手头的文件（如检查合同、整理表格）", "template": "管理通用和私有模板", "quote": "制作、议价和合并报价", "contract": "起草、比较和登记合同", "bundle": "按项目类型和阶段准备资料",
     "check": "分级检查 Word、Excel 和 PDF", "convert": "转换格式，处理 PDF 和图片", "finalize": "生成定稿文件（有严重问题不生成，不发送）", "adopt": "登记历史文件，找回移动过的文件",
     "config": "查看设置，管理基础资料、凭据和备份", "history": "查看操作历史", "undo": "撤销操作（后面又改过的不撤）",
     "use": "将空白模板复制到项目", "fill": "按数据填好一份模板", "restyle": "统一 Word 文档的样式", "form": "将 Excel 清单转为 Word 验收单",
 }
 GROUPS = {  # 顶层 -h 和 Tab 按做事的顺序分组
-    "文档管理": ("list", "show", "edit", "adopt", "bundle"), "文档编制": ("quote", "contract", "use", "fill", "form", "new", "ask"),
-    "审核定稿": ("check", "restyle", "convert", "finalize"), "模板与设置": ("template", "config"), "操作记录": ("history", "undo"),
+    "常用": ("list", "show", "new", "format", "extract", "compare", "check", "export"),
+    "业务": ("quote", "contract", "bundle", "finalize"), "文件": ("use", "fill", "form", "restyle", "convert", "info"),
+    "管理": ("template", "style", "config", "edit", "adopt", "history", "undo"),
+    "帮助": ("help", "doctor", "capabilities"), "模型": ("ask",),
 }
 ACTION_GROUPS = {  # Tab 里二级动作的分组
     "quote": {"报价编制": ("new", "edit", "sync"), "查询比价": ("show", "compare", "price"), "物料清单": ("expand",)},
     "contract": {"合同起草": ("new", "edit"), "审阅比对": ("show", "compare", "review"), "签署履约": ("sign", "state", "link", "remind")},
-    "template": {"模板查询": ("list", "show", "compare", "preview"), "版本维护": ("add", "rollback")},
+    "template": {"模板查询": ("list", "show", "compare", "preview"), "版本维护": ("edit", "save", "check", "history", "reset", "add", "rollback")},
     "config": {"系统设置": ("show", "set"), "资料与凭据": ("base", "secret"), "备份恢复": ("backup", "restore")},
 }
-TEMPLATE = {"list": "列出通用和私有模板", "show": "查看模板的版本和变量", "add": "从代表文件存一份私有模板", "compare": "比较两个版本", "preview": "另存一份用来预览", "rollback": "改用旧版本"}
+TEMPLATE = {"edit": "生成可编辑副本（--open 打开）", "save": "校验副本并保存为新版本", "history": "查看版本历史",
+            "check": "检查模板结构", "reset": "停用自定义版本（保留历史）", "list": "列出通用和私有模板", "show": "查看模板的版本和变量", "add": "从代表文件存一份私有模板", "compare": "比较两个版本", "preview": "另存一份用来预览", "rollback": "改用旧版本"}
 CONFIG = {"show": "查看全部设置和位置", "set": "修改设置", "base": "管理共享基础资料", "secret": "管理钥匙串里的凭据", "backup": "备份档案库", "restore": "从备份恢复档案库"}
 BASE_ACTION = {"show": "查看资料和问题", "init": "新建四本空表和品牌素材目录", "add": "新增公司、客户、供应商或联系人", "number": "给没有编号的行补编号"}
 SECRET_ACTION = {"set": "存入或更换（系统会询问内容）", "check": "查看是否存在（不显示内容）", "remove": "删除"}
@@ -213,6 +223,106 @@ def path(text: str) -> Path:
 
 # ── 模板和档案 ──────────────────────────────────────────
 
+def group_label(group: str) -> str:
+    return "报价" if group == "报价采购" else group
+
+
+def template_list(groups: dict[str, list[str]], columns: int) -> None:
+    label = max((width(group_label(group)) for group in groups), default=0)
+    count = max(map(len, groups.values()), default=1)
+    while count:
+        sizes = [0] * count
+        for names in groups.values():
+            for i, name in enumerate(names):
+                sizes[i % count] = max(sizes[i % count], width(name))
+        if count == 1 or label + sum(sizes) + 3 * count <= columns:
+            break
+        count -= 1
+    for group, names in groups.items():
+        for start in range(0, len(names), count):
+            cells = names[start:start + count]
+            print(pad(group_label(group) if not start else "", label) + " │ " +
+                  "   ".join(pad(name, sizes[i]) for i, name in enumerate(cells)).rstrip())
+    print()
+    hints = ["详情  doc show <模板>", "档案  doc list --archive"]
+    print(("     " if width("     ".join(hints)) <= columns else "\n").join(hints))
+
+
+def template_info(t: library.Template, private: list[dict], columns: int) -> None:
+    def line(prefix: str, text: str) -> None:
+        # 按终端显示宽度折行，续行与正文对齐。
+        indent = " " * width(prefix)
+        part = prefix
+        for word in re.findall(r"[（《「]?(?:[A-Za-z0-9_./%-]+|[一-鿿]{1,8}(?=[、，：；。]|$)|.)[，、。：；）》」]*", text):
+            if width(part + word) > columns and width(part) > len(indent):
+                print(part.rstrip())
+                part = indent
+            if part == indent and word.isspace():
+                continue
+            part += word
+        print(part.rstrip())
+
+    title = [t.name, group_label(t.group)]
+    if t.path:
+        title.append(t.path.suffix[1:].upper())
+    line("模板  ", "  ·  ".join(title))
+    if t.aliases:
+        line("别名  ", "、".join(t.aliases))
+    if t.docs and t.docs != (t.name,):
+        line("产出  ", "、".join(t.docs))
+    if not t.docs:
+        line("产出  ", "不属于项目的资料")
+    if t.fill:
+        for i, item in enumerate(t.fill):
+            line("填写  " if not i else "      ", item)
+    if t.signed:
+        line("签章  ", "签字或盖章的才算数")
+    if t.check:
+        line("检查  ", f"doc check <文件> --profile {t.check}")
+    if not t.path:
+        if t.made_by:
+            line("生成  ", t.made_by)
+        else:
+            line("导入  ", "没有通用模板，先存一份私有的：doc template add")
+    if t.path:
+        line("新建  ", f"doc new {t.name}")
+        if t.sample:
+            line("字段  ", f"doc fill {t.name}")
+            line("样例  ", f"doc fill {t.name} --example")
+            suffix = ".xlsx" if t.path.suffix == ".xlsx" else ".docx"
+            line("生成  ", f"doc fill {t.name} 草稿{suffix} --values 数据.json -n")
+            if suffix == ".docx":
+                line("直填  ", "也可用 --set 字段=值 代替 --values 数据.json")
+        else:
+            print("填法  复制后手填，不支持 doc fill")
+    for m in private:
+        line("私有  ", f"{m['范围']} {m['属于']}，第 {m['当前']} 版，共 {m['版本数']} 版")
+    line("依据  ", t.basis)
+
+
+def cmd_help(a, cfg: Config) -> int:
+    result = guide.lookup(" ".join(a.query))
+    if a.json:
+        dump(result)
+    elif "概览" in result:
+        print(result["概览"])
+    elif "步骤" in result:
+        for label, command in result["步骤"].items():
+            print(f"{label}  {command}")
+        print("\n结果  " + result["结果"])
+        print("示例中的文件、项目和编号请换成实际值。-n 只预览，去掉后确认执行。")
+    elif "模板" in result:
+        a.name = result["模板"]
+        return cmd_show(a, cfg)
+    elif result["匹配"]:
+        for row in result["匹配"]:
+            print(f"{row['命令']}  {row['用途']}\n  {row['示例']}")
+        print("\n在命令后加 -h 查看参数和更多示例")
+    else:
+        raise DocError("没找到对应操作，试试更短的词，或用 doc -h 查看全部命令")
+    return 0
+
+
 def cmd_list(a, cfg: Config) -> int:
     if not (a.archive or a.export is not None or a.due or any((a.kind, a.company, a.project, a.state, a.since, a.until, a.query))):
         groups: dict[str, list[str]] = {}
@@ -220,11 +330,17 @@ def cmd_list(a, cfg: Config) -> int:
             if t.builtin:
                 groups.setdefault(t.group, []).append(t.name)
         if a.json:
+            groups["验收"].extend(sorted(local.SPECIAL))
             dump(groups)
             return 0
-        for group, names in groups.items():
-            print(pad(group, 10) + "  ".join(names))
-        print("\n看详情  doc show <模板>\n看档案  doc list --archive")
+        if sys.stdout.isatty():
+            groups["验收"].extend(sorted(local.SPECIAL))
+            template_list(groups, shutil.get_terminal_size().columns)
+        else:
+            # project 和旧脚本仍按双空格解析分类与模板，管道中保持每类一行。
+            for group, names in groups.items():
+                print(pad(group, 10) + "  ".join(names))
+            print("\n看详情  doc show <模板>\n看档案  doc list --archive")
         return 0
     if a.due:
         got = archive.reminders(cfg)
@@ -258,6 +374,16 @@ def row(a: dict) -> dict:
 
 
 def cmd_show(a, cfg: Config) -> int:
+    if getattr(a, "schema", False) or a.name in local.SPECIAL:
+        d = local.schema(a.name)
+        if a.json or getattr(a, "schema", False):
+            dump(d)
+        else:
+            print(f"模板  {a.name}\n新建  doc new {a.name}\n生成  doc format {a.name} 合同.docx -n")
+            for k, v in d.items():
+                if isinstance(v, list) and v:
+                    print(f"{k}  {'、'.join(v)}")
+        return 0
     try:
         t = library.get(a.name)
     except DocError as no_template:
@@ -271,20 +397,7 @@ def cmd_show(a, cfg: Config) -> int:
     if a.json:
         dump({"模板": t.name, "分类": t.group, "别名": t.aliases, "要填": t.fill, "检查": t.check, "依据": t.basis, "文件": str(t.path or ""), "示例": str(t.sample or ""), "私有": got})
         return 0
-    print(f"{t.group} · {t.name}" + (f"（也叫 {'、'.join(t.aliases)}）" if t.aliases else ""))
-    print(f"  产出：{'、'.join(t.docs) if t.docs else '不属于项目的资料'}")
-    if t.fill:
-        print("  要填：" + "；".join(t.fill))
-    if t.check:
-        print(f"  检查：doc check <文件> --profile {t.check}")
-    if t.signed:
-        print("  签字或盖章的才算数")
-    print(f"  依据：{t.basis}")
-    print(f"  {'通用模板：' + str(t.path) if t.path else '生成：' + t.made_by if t.made_by else '没有通用模板，先存一份私有的：doc template add'}")
-    if t.sample:
-        print(f"  填好的示例：{t.sample}")
-    for m in got:
-        print(f"  {m['范围']} {m['属于']}：第 {m['当前']} 版，共 {m['版本数']} 版")
+    template_info(t, got, min(shutil.get_terminal_size().columns, 80))
     return 0
 
 
@@ -329,57 +442,64 @@ def cmd_edit(a, cfg: Config) -> int:
 
 
 def cmd_template(a, cfg: Config) -> int:
+    if a.action in ("edit", "save", "history", "check", "reset"):
+        return local.maintenance(a, cfg)
+    if a.action == "rollback":
+        scope, owner = local.owner_of(a)
+        return finish(a, library.rollback(local.canonical(a.name), scope, owner, a.version))
     if a.action == "list":
         rows = library.private()
         if a.json:
-            dump({"通用": [t.name for t in library.load() if t.path], "私有": rows})
+            dump({"通用": [t.name for t in library.load() if t.path] + sorted(local.SPECIAL), "私有": rows})
             return 0
-        print("通用  " + "、".join(t.name for t in library.load() if t.path))
+        print("通用  " + "、".join([t.name for t in library.load() if t.path] + sorted(local.SPECIAL)))
         for m in rows:
             print(f"{m['范围']}  {m['属于']}  {m['模板']}  第 {m['当前']} 版（共 {m['版本数']} 版）")
         return 0
-    t = library.get(a.name)
+    name = local.canonical(a.name)
     if a.action == "add":
         f = path(a.file)
         if not f.is_file():
             raise DocError(f"没有 {f}")
-        plan, found = library.add(f, t.name, a.scope, a.owner, a.note or "", a.keep)
+        plan, found = library.add(f, name, a.scope, a.owner, a.note or "", a.keep)
         if a.keep:
             plan.notes.append("原样保存，文件里的单位、金额等没有去掉")
         plan.notes.append(f"变量：{'、'.join(found) or '没有认出，请检查'}")
         plan.notes.append("匿名是按规则认的，存好后用 doc template preview 通读一遍再用")
         return finish(a, plan)
     if a.action == "show":
-        m = library.meta(a.scope, a.owner, t.name)
+        m = library.meta(a.scope, a.owner, name)
         if a.json:
             dump(m)
             return 0
         if not m["版本"]:
-            raise DocError(f"{a.owner} 没有「{t.name}」的私有模板")
+            raise DocError(f"{a.owner} 没有「{name}」的私有模板")
         for n, v in enumerate(m["版本"], 1):
             print(f"{'*' if n == m['当前'] else ' '} 第 {n} 版  {v['日期']}  {v['说明']}\n    变量：{'、'.join(v['变量'])}")
         return 0
-    if a.action == "rollback":
-        return finish(a, library.rollback(t.name, a.scope, a.owner, a.version))
     if a.action == "compare":
-        m = library.meta(a.scope, a.owner, t.name)
-        one = library.file_of(a.scope, a.owner, t.name, a.version or max(1, m["当前"] - 1))
-        two = library.file_of(a.scope, a.owner, t.name, a.to or m["当前"])
+        m = library.meta(a.scope, a.owner, name)
+        one = library.file_of(a.scope, a.owner, name, a.version or max(1, m["当前"] - 1))
+        two = library.file_of(a.scope, a.owner, name, a.to or m["当前"])
         got = library.diff(one, two)
         dump(got) if a.json else print("\n".join(got) or "两个版本的文字相同")
         return 0
-    src = library.file_of(a.scope, a.owner, t.name, a.version or 0) if a.owner else library.choose(t)[0]
-    raw = src.read_bytes()
-    if src.suffix in (".docx", ".dotx"):
+    if a.version or a.owner or a.scope:
+        scope, owner = local.owner_of(a)
+        src = library.file_of(scope, owner, name, a.version or 0)
+        raw, suffix = src.read_bytes(), src.suffix
+    else:
+        raw, suffix, _ = local.template(name, a, cfg)
+    if suffix in (".docx", ".dotx"):
         raw = finalize.clean(library.restyle(raw, a.style) if a.style else raw)
     elif a.style:
         raise DocError("Excel 模板的风格在生成时用 --look 选")
-    at = path(a.out) if a.out else cfg.outputs() / f"{config.today()}-模板预览" / f"{t.name}{'_' + a.style if a.style else ''}{'.xlsx' if src.suffix == '.xlsx' else '.docx'}"
+    at = path(a.out) if a.out else cfg.outputs() / f"{config.today()}-模板预览" / f"{name}{'_' + a.style if a.style else ''}{'.xlsx' if suffix == '.xlsx' else '.docx'}"
     if at.suffix == ".pdf" and not idle(a):  # 只预览时不打开 Office
-        raw = convert.office_bytes(raw, ".xlsx" if src.suffix == ".xlsx" else ".docx", ".pdf")
+        raw = convert.office_bytes(raw, ".xlsx" if suffix == ".xlsx" else ".docx", ".pdf")
     if at.exists():
         raise DocError(f"已经有 {at}，没有覆盖")
-    plan = Plan(f"预览模板 {t.name}")
+    plan = Plan(f"预览模板 {name}")
     plan.folder(at.parent)
     plan.write(at, raw)
     return finish(a, plan)
@@ -971,7 +1091,21 @@ def cmd_undo(a, cfg: Config) -> int:
 
 # ── 交给模型 ──────────────────────────────────────────
 
+cmd_doctor = cmd_capabilities = cmd_style = cmd_info = local.inspect
+cmd_format = local.format_files
+cmd_extract = local.extract
+cmd_compare = local.compare
+cmd_export = local.export
+
+
 def cmd_new(a, cfg: Config) -> int:
+    if not (a.agent or a.plan or a.words):
+        return local.new(a, cfg)
+    if a.dry_run or a.yes or a.open or a.out or a.template_file:
+        raise DocError("本地新建只写模板名。额外的文字需求请用 doc ask")
+    # 旧的文字需求只给步骤，明确指定 --agent 仍逐次确认。
+    if not a.agent:
+        a.plan = True
     try:
         t, words = library.get(a.template), " ".join(a.words)
     except DocError:  # 不是模板名：整句都是需求
@@ -1042,9 +1176,19 @@ def cmd_fill(a, cfg: Config) -> int:
 
     t = library.get(a.template)
     if not t.path or not t.example:
-        raise DocError(f"「{t.name}」不能按数据填，用 doc use 复制后再填")
+        tip = t.made_by or f"用 doc use 复制后再填：doc use {t.name} 项目名 -n"
+        raise DocError(f"「{t.name}」不能按数据填，{tip}")
     sheet = t.path.suffix == ".xlsx"
-    if not a.out or not a.values:
+    if a.example:
+        if a.out or a.values or a.set or a.yes:
+            raise DocError("--example 只输出示例数据，请单独使用")
+        print(t.sample.read_text(encoding="utf-8").strip())
+        return 0
+    if a.set and (sheet or a.values):
+        raise DocError("--set 仅用于直接填 Word 字段，Excel 或结构化数据请单独用 --values")
+    if not a.out or not (a.values or a.set):
+        if a.set:
+            raise DocError(f"请指定输出文件，如 doc fill {t.name} 草稿.docx --set 字段=值")
         if a.yes:
             raise DocError("要生成文件，输出和 --values 都要写；只查要填的内容时不用加 -y")
         if sheet:  # project 直接解析这里的输出，不能多印别的
@@ -1054,10 +1198,12 @@ def cmd_fill(a, cfg: Config) -> int:
     out, left = path(a.out), []
     if out.exists():
         raise DocError(f"已经有 {out}，没有覆盖")
-    if not path(a.values).is_file():
+    if a.values and not path(a.values).is_file():
         raise DocError(f"没有 {path(a.values)}")
     try:
-        values = json.loads(path(a.values).read_text(encoding="utf-8"))
+        values = pairs(a.set) if a.set else json.loads(path(a.values).read_text(encoding="utf-8"))
+        if not isinstance(values, dict):
+            raise DocError("数据文件需要一个 JSON 对象，用 --example 查看样例")
         if sheet:
             raw = make_xlsx.to_bytes(make_xlsx.make(t.name, values))
         else:
@@ -1068,6 +1214,8 @@ def cmd_fill(a, cfg: Config) -> int:
                 form.save(at)
                 raw = at.read_bytes()
             left = form.blanks()
+            if t.name == "会议纪要":
+                left.extend(k for k in fill_docx.labels(form.body) if not str(values.get(k) or "").strip())
     except (ValueError, KeyError) as e:
         raise DocError(f"没写：{e}") from None
     return save_new(a, f"按数据填 {t.name}", out, put(raw), [f"还有 {len(left)} 处没填：{'、'.join(left)}"] if left else [], 1 if left else 0)
@@ -1151,7 +1299,7 @@ class Parser(argparse.ArgumentParser):
         """doc -h：命令按做事的顺序分组。"""
         from .describe import EXAMPLES
 
-        out = ["用法：doc [命令] [选项]", "", self.description, "", f"  {pad('doc', 12)}打开选择界面；非终端里只显示现状和下一步"]
+        out = ["用法：doc [命令] [选项]", "", self.description, "", "  doc help 验收    看验收资料办理步骤", "  doc help 改价    查报价调整和复核方法"]
         for name, names in GROUPS.items():
             out += ["", name, *(f"  {pad(n, 12)}{COMMANDS[n]}" for n in names)]
         out += ["", "选项", *(f"  {pad(', '.join(x.option_strings), 12)}{x.help}" for x in self._actions if x.option_strings)]
@@ -1230,6 +1378,9 @@ def parser() -> Parser:
     def look(c: Parser) -> None:
         c.words("--look", words=library.STYLE, metavar="风格", help="文档风格（默认取设置）")
 
+    c = cmd("help")
+    arg(c, "query", nargs="*", metavar="关键词", help="任务、模板名或命令（如验收、会议纪要、quote edit）",
+        notes={"常用流程": {name: steps[0][1] for name, (_, steps, _) in guide.FLOWS.items()}})
     c = cmd("list", write)
     arg(c, "query", metavar="关键词", nargs="?", help="搜索档案的编号、标题、对方、明细等（空格分隔多个词）")
     arg(c, "--archive", action="store_true", help="列出档案（默认列出模板）")
@@ -1243,10 +1394,51 @@ def parser() -> Parser:
     arg(c, "--export", nargs="?", const="", metavar="文件", help="导出档案 Excel（默认存到导出目录，不覆盖已有文件）")
     c = cmd("show")
     arg(c, "name", metavar="模板或档案", help="模板名，或档案的编号、标题关键词")
-    c = cmd("new")
-    arg(c, "template", metavar="模板或需求", help="模板名，或直接写要做什么")
+    arg(c, "--schema", action="store_true", help="输出模板结构和字段样例 JSON")
+    def dest(c):
+        arg(c, "-o", "--out", metavar="输出", help="指定文件或目录（默认当前目录，新目录末尾加 /）")
+
+    def profile(c):
+        arg(c, "--company", metavar="公司", help="选择公司样板")
+        arg(c, "--customer", metavar="客户", help="选择客户样板")
+        arg(c, "--template", dest="template_file", metavar="样板", help="指定样板文件（优先使用）")
+
+    def intake_args(c):
+        arg(c, "--attach", action="append", default=[], metavar="附件", help="加入独立的合同附件（可重复）")
+        arg(c, "--sheet", default="", metavar="工作表", help="指定来源工作表")
+        arg(c, "--map", action="append", metavar="字段=列名", help="指定 Excel 表头映射（如 单价=含税价）")
+        dest(c)
+
+    for name in ("doctor", "capabilities", "style"):
+        cmd(name)
+    arg(cmd("info"), "file", metavar="文件", help="本机生成的文件")
+    c = cmd("format", write)
+    c.words("kind", words=forms.TYPES, metavar="类型", help="目标文档类型")
+    arg(c, "files", nargs="+", metavar="文件", help="来源文件（可批量）")
+    arg(c, "--project", metavar="项目", help="指定项目名称")
+    arg(c, "--tax", default="", metavar="税率", help="填写缺失的税率（如 0.13）")
+    arg(c, "--pdf", action="store_true", help="同时输出 PDF（需要 Office）")
+    arg(c, "--keep-layout", action="store_true", help="保留原文件结构，仅修复样式")
+    c.words("--style", words=library.STYLE, metavar="样式", help="指定 Word 样式")
+    profile(c)
+    intake_args(c)
+    c = cmd("extract", write)
+    c.words("kind", words=intake.TARGETS, metavar="内容", help="提取内容")
+    arg(c, "file", metavar="文件", help="合同或清单（不写 -o 时只显示）")
+    intake_args(c)
+    c = cmd("compare")
+    arg(c, "before", metavar="原稿", help="原始合同或清单")
+    arg(c, "after", metavar="修订稿", help="实际清单")
+    c = cmd("export", write)
+    arg(c, "file", metavar="文件", help="Word 或 Excel 文件")
+    dest(c)
+    c = cmd("new", write)
+    profile(c)
+    dest(c)
+    arg(c, "--open", action="store_true", help="创建后用默认应用打开")
+    arg(c, "template", metavar="模板或需求", help="空白模板名（额外文字需求仅显示步骤）")
     arg(c, "words", nargs="*", metavar="需求", help="说清楚给谁、做什么、数量和金额")
-    arg(c, "--project", metavar="项目", help="参考这个项目（不含内部资料）")
+    arg(c, "--project", metavar="项目", help="指定项目名称（默认从当前目录识别）")
     c.words("--agent", words={"claude": "用 Claude Code", "codex": "用 Codex"}, metavar="模型", help="打开哪个模型（默认取设置，打开前会确认）")
     arg(c, "--plan", action="store_true", help="仅列出建议步骤，不打开模型")
     c = cmd("ask")
@@ -1263,6 +1455,16 @@ def parser() -> Parser:
 
     act = group("template", TEMPLATE)
     act("list")
+    for subname in ("edit", "save", "history", "check", "reset"):
+        c = act(subname, *([write] if subname in ("edit", "save", "reset") else []))
+        arg(c, "name", metavar="模板", help="模板名")
+        scope(c, False)
+        if subname in ("save", "check"):
+            arg(c, "file", nargs="?", metavar="文件", help="修改后的文件（默认编辑副本）")
+        if subname == "edit":
+            arg(c, "--open", action="store_true", help="用默认应用打开副本")
+        if subname == "save":
+            arg(c, "--note", metavar="说明", help="记录这次修改")
     c = act("show")
     arg(c, "name", metavar="模板", help="模板名")
     scope(c)
@@ -1278,14 +1480,14 @@ def parser() -> Parser:
     arg(c, "--version", type=int, metavar="版本", help="原来的版本（默认上一版）")
     arg(c, "--to", type=int, metavar="版本", help="比较到哪一版（默认当前版）")
     c = act("preview", write)
-    arg(c, "name", metavar="模板", help="模板名（不写 --owner 时预览通用模板）")
+    arg(c, "name", metavar="模板", help="模板名（默认预览当前生效的模板）")
     scope(c, False)
     arg(c, "--version", type=int, metavar="版本", help="预览哪一版（默认当前版）")
     c.words("--style", words=library.STYLE, metavar="风格", help="换成哪种风格（仅 Word）")
     arg(c, "-o", "--out", metavar="文件", help="输出文件（写 .pdf 时用 Office 转换）")
     c = act("rollback", write)
     arg(c, "name", metavar="模板", help="模板名")
-    scope(c)
+    scope(c, False)
     arg(c, "--version", type=int, metavar="版本", required=True, help="改用哪一版（不删除其他版本）")
 
     act = group("quote", quotes.ACTION)
@@ -1468,6 +1670,8 @@ def parser() -> Parser:
     arg(c, "template", metavar="模板", help="模板名（不写输出时列出要填的内容）")
     arg(c, "out", nargs="?", metavar="输出", help="输出文件（.docx 或 .xlsx，不覆盖已有文件）")
     arg(c, "--values", metavar="值.json", help="要填的数据")
+    arg(c, "--set", action="append", metavar="字段=值", help="直接填写 Word 字段（可重复，不能与 --values 同用）")
+    arg(c, "--example", action="store_true", help="输出通用模板的 JSON 数据样例（不生成文档）")
     c = cmd("restyle", write)
     arg(c, "file", metavar="文件", help="Word 文件（不修改原件）")
     arg(c, "out", nargs="?", metavar="输出", help="输出文件（默认在原名后加 _排版）")
@@ -1486,6 +1690,20 @@ def parser() -> Parser:
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     try:
+        if argv[:1] == ["_sheets"]:
+            from openpyxl import load_workbook
+            for value in argv[1:]:
+                p = Path(value)
+                if p.suffix.lower() in (".xlsx", ".xlsm") and p.is_file():
+                    book = load_workbook(p, read_only=True, keep_links=False)
+                    try:
+                        for sheet in book:
+                            if sheet.sheet_state == "visible":
+                                print(sheet.title)
+                    finally:
+                        book.close()
+                    break
+            return 0
         if argv[:1] == ["_tui"]:
             from . import tui
 
@@ -1504,11 +1722,14 @@ def main(argv: list[str] | None = None) -> int:
         if a.command is None:
             from . import tui
 
-            if a.json or not tty():
-                got = tui.status(cfg)
-                dump(got) if a.json else print(table([[k, v] for k, v in got.items()]))
-                return 0
-            return tui.run(cfg)
+            got = tui.status(cfg)
+            if a.json:
+                dump(got)
+            else:
+                if tty():
+                    print(guide.overview(), end="\n\n")
+                print(table([[k, v] for k, v in got.items()]))
+            return 0
         return a.run(a, cfg)
     except SystemExit as e:  # 引擎用 sys.exit 报错
         if isinstance(e.code, str) and "--json" in argv:
@@ -1518,7 +1739,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"✗ {e.code}", file=sys.stderr)
             return 2
         return int(e.code or 0)
-    except (DocError, OSError) as e:
+    except (DocError, OSError, ValueError, zipfile.BadZipFile) as e:
         if "--json" in argv:
             dump({"错误": str(e)})
         else:

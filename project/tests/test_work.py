@@ -545,3 +545,45 @@ def test_batch_failure_reports_what_was_done(work, run, monkeypatch):
     monkeypatch.setattr(journal, "apply", flaky)
     out = run("adopt", "--all", "--mode", "标准", "--yes", code=2)
     assert "磁盘满" in out and "前面 1 个已完成" in out and journal.operations()[0]["id"] in out
+
+
+def test_show_requires_name_even_in_terminal(made, run, js, monkeypatch):
+    from project import cli
+
+    monkeypatch.setattr(cli, "tty", lambda: True)
+    assert "按 Tab 选择" in run("show", code=2)
+    assert "缺少：项目" in js("show", code=2)["错误"]
+    assert "滨江大楼" in run("show", "滨江")
+
+
+def test_show_summary_matches_preview_and_preserves_json(made, run, js, monkeypatch):
+    run("edit", "滨江", "--status", "待验收", "--material", "培训记录=已具备", "-y")
+    text = run("show", "滨江")
+    assert text.index("待处理") < text.index("当前必备") < text.index("基本信息") < text.index(str(made))
+    assert text.count("点位表") == 1 and "点位表、安装照片" in text
+    assert "培训记录（可选）" in text and "未到阶段" in text and "竣工验收单" in text
+    assert "按需" in text and "方案书" in text and "缺 6 份必备资料" in text
+    assert "当前必备 0/6" in text and "1/10 已具备" in text
+    assert run("_tui", "preview", made).strip() == text.split(str(made))[0].strip()
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setenv("UI_COLOR", "always")
+    assert "\033[" in run("show", "滨江")
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert "\033[" not in run("show", "滨江")
+    obj = js("show", "滨江")
+    assert len(obj["资料"]) == 10 and sum(i["kind"] == "缺失" for i in obj["待处理"]) == 6
+
+
+def test_show_unmanaged_is_read_only(work, run, tmp_path):
+    folder = work / "乙公司/01_客户项目/深圳_旧项目"
+    folder.mkdir()
+    (folder / "报价单.xlsx").touch()
+    for old in (False, True):
+        if old:
+            (folder / overview.NAME).write_text("# 历史记录")
+        before = snapshot(tmp_path)
+        out = run("show", "旧项目")
+        assert "未接管" in out and "报价单.xlsx" in out
+        assert ("旧版概览" if old else "没有项目概览") in out
+        assert "还没有接管" in run("show", "旧项目", "--json", code=2)
+        assert snapshot(tmp_path) == before

@@ -24,7 +24,7 @@ def tab(line: str, home: Path) -> str:
     pid, fd = pty.fork()
     if pid == 0:
         os.chdir(home)
-        os.execvpe("zsh", ["zsh", "-f"], {"PATH": os.environ["PATH"], "HOME": str(home), "TERM": "xterm", "LANG": "en_US.UTF-8", "COLUMNS": "200"})
+        os.execvpe("zsh", ["zsh", "-f"], {"PATH": os.environ["PATH"], "PROJECT_ROOT": os.environ["PROJECT_ROOT"], "HOME": str(home), "TERM": "xterm", "LANG": "en_US.UTF-8", "COLUMNS": "200"})
 
     def read(until: str, limit: float) -> str:
         out, end, quiet = b"", time.time() + limit, 0.0
@@ -92,3 +92,33 @@ def test_tab_lists_commands_under_their_group(tmp_path):
     rows = [m.group(1) for x in lines if (m := re.match(r"([a-z]+) +-- ", x)) or (m := re.fullmatch(f"({'|'.join(t for t, _ in cli.GROUPS)})", x))]
     assert rows == [x for title, names in cli.GROUPS for x in (title, *names)], seen
     assert len({x.index(" -- ") for x in lines if re.match(r"[a-z]+ +-- ", x)}) == 1, seen
+
+
+@pytest.mark.parametrize("prefix", ["project show ", "project edit ", "project check ", "project progress "])
+def test_tab_lists_live_projects(prefix, made, work, tmp_path):
+    other = work / "乙公司/01_客户项目/深圳_科技 园"
+    other.mkdir()
+    (other / "项目概览.md").write_bytes((made / "项目概览.md").read_bytes())
+    text = tab(prefix, tmp_path)
+    assert "广州_滨江大楼" in text and "甲公司" in text and "深圳_科技 园" in text and "乙公司" in text, text
+
+
+def test_tab_root_and_company(work, tmp_path):
+    assert "乙公司" in tab("project new 广州_校园 --company ", tmp_path)
+    other = tmp_path / "其他 根目录/丙公司/01_客户项目/北京_中心"
+    other.mkdir(parents=True)
+    (other / "项目概览.md").touch()
+    for line in ("project show --root '其他 根目录' ", "project --root '其他 根目录' show "):
+        assert "北京_中心" in tab(line, tmp_path)
+
+
+def test_same_name_uses_company_even_for_unmanaged_twin(made, work):
+    from project import config
+
+    cfg = config.load()
+    other = work / "乙公司/01_客户项目" / made.name
+    other.mkdir()
+    rows = cli.candidates(cfg, "edit")
+    assert len(rows) == 1 and rows[0][0] == f"甲公司/{made.name}"
+    assert cli.locate(cfg, rows[0][0]) == made
+    assert {cli.locate(cfg, key) for key, label in cli.candidates(cfg, "show")} == {made, other}

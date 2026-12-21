@@ -1,4 +1,13 @@
 # 改了左边，右边也要看（impact-check）
+doc/doc/describe.py -> doc/completions/_doc | 用 doc --print-completion 重新生成
+doc/doc/guide.py -> doc/tests/test_agree.py | 验证任务步骤和只读查询
+doc/doc/guide.py -> doc/completions/_doc | 任务关键词
+doc/doc/data/templates/templates.toml -> doc/completions/_doc | 更新可填模板
+project/project/docs.py -> project/tests/test_tui.py | 验证项目带入表单字段
+doc/doc/cli.py -> doc/README.md
+doc/doc/cli.py -> doc/tests/test_library.py | 核对模板列表和详情的终端输出
+doc/doc/cli.py -> project/project/docs.py | project 读取 doc list 和 doc fill 的管道输出
+doc/doc/cli.py -> doc/tests/test_flow.py | 验证 project 使用的命令格式
 tidy/tidy/cli.py -> tidy/completions/_tidy | 由 tidy --print-completion 生成
 tidy/tidy/describe.py -> tidy/completions/_tidy | 由 tidy --print-completion 生成
 tidy/tidy/find.py -> tidy/completions/_tidy | 类型词表在这里
@@ -24,3 +33,37 @@ tidy/tidy/legacy.py -> tidy/tests/test_migration.py
 tidy/tidy/layout.py -> tidy/tidy/tidy.toml
 kb/kb/legacy.py -> kb/tests/test_legacy.py
 device/device/daily.py -> device/tests/test_daily.py
+project/project/describe.py -> project/completions/_project | 重新生成项目补全
+project/project/cli.py -> project/README.md#命令
+project/project/tui.py -> project/README.md#项目详情
+project/completions/_project -> project/tests/test_completion.py | 验证实际 Tab 候选
+doc/doc/local.py -> doc/tests/test_local.py | 本地生成、预览和模板版本
+doc/doc/intake.py -> doc/tests/test_local.py | 合同来源和重复明细
+doc/doc/forms.py -> doc/tests/test_local.py | 金额、样式和验收留空项
+doc/doc/forms.py -> doc/completions/_doc | 规范化类型
+reimb/reimb/cli.py -> reimb/README.md#命令
+reimb/reimb/cli.py -> reimb/tests/test_flow.py | 命令、Tab 和配票
+reimb/reimb/inspectors.py -> reimb/tests/test_flow.py | 配票候选、月度核对和模板
+reimb/reimb/ui.py -> reimb/tests/test_flow.py | 终端与脚本预览
+project/project/recipes.py -> project/tests/test_usage.py | 验证本地任务步骤
+tools/usage.py -> project/project/usage.py | 同步独立安装的查询入口
+device/device/recipes.py -> device/tests/test_usage.py | 验证本地任务步骤
+tools/usage.py -> device/device/usage.py | 同步独立安装的查询入口
+device/device/describe.py -> device/completions/_device | 更新候选和说明
+device/device/cli.py -> device/README.md
+kb/kb/recipes.py -> kb/tests/test_usage.py | 验证本地任务步骤
+tools/usage.py -> kb/kb/usage.py | 同步独立安装的查询入口
+kb/kb/describe.py -> kb/completions/_kb | 更新候选和说明
+kb/kb/cli.py -> kb/README.md
+stock/stock/recipes.py -> stock/tests/test_usage.py | 验证本地任务步骤
+tools/usage.py -> stock/stock/usage.py | 同步独立安装的查询入口
+stock/stock/describe.py -> stock/completions/_stock | 更新候选和说明
+stock/stock/cli.py -> stock/README.md
+tidy/tidy/recipes.py -> tidy/tests/test_usage.py | 验证本地任务步骤
+tools/usage.py -> tidy/tidy/usage.py | 同步独立安装的查询入口
+vault/vault/recipes.py -> vault/tests/test_usage.py | 验证本地任务步骤
+tools/usage.py -> vault/vault/usage.py | 同步独立安装的查询入口
+deck/deck/recipes.py -> deck/tests/test_usage.py | 验证本地任务步骤
+tools/usage.py -> deck/deck/usage.py | 同步独立安装的查询入口
+device/device/commands.py -> device/tests/test_usage.py | 项目简称和路径
+kb/kb/store.py -> kb/tests/test_usage.py | 尊重可见范围

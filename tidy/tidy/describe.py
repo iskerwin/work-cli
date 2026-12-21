@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from . import usage
 import json
 import re
 from pathlib import Path
@@ -107,6 +108,10 @@ def completion(top: argparse.ArgumentParser) -> str:
         return "((" + " ".join(f"{k}\\:{json.dumps(v, ensure_ascii=False)}" for k, v in words.items()) + "))"
 
     def values(x: argparse.Action) -> str:
+        if x.dest == "topic":
+            return table(usage.TOPICS)
+        if x.dest == "id" and x.type is not int:
+            return "_tidy_history"
         if hasattr(x, "words"):
             name = {"范围": "scope", "区域=路径": "root"}.get(x.metavar)
             return f"_tidy_{name}" if name else table(x.words)
@@ -133,7 +138,9 @@ def completion(top: argparse.ArgumentParser) -> str:
     shown = [c.dest for c in sub._choices_actions]
     scope = next(x.words for x in sub.choices["sort"]._actions if x.metavar == "范围")
     root = next(x.words for x in sub.choices["rename"]._actions if x.metavar == "区域=路径")
-    out = ["#compdef tidy", "# 由 tidy --print-completion 生成，不要手改；改了命令后重新生成（tests 会核对）", "",
+    history = ["_tidy_history() {", '  local -a rows; rows=(${(f)"$(command tidy _complete history "$line[1]" 2>/dev/null)"})',
+               "  _describe -t operations 记录 rows", "}"]
+    out = ["#compdef tidy", *history, "# 由 tidy --print-completion 生成，不要手改；改了命令后重新生成（tests 会核对）", "",
            "_tidy_scope() {", "  local -a scopes=(", *pairs(scope), "  )", "  _describe -t scopes 范围 scopes", "  _files -/", "}", "",
            "_tidy_root() {", "  if compset -P '*='; then", "    _files -/", "    return", "  fi", "  local -a roots=(", *pairs(root), "  )", "  _describe -t roots 区域 roots -S =", "}", "",
            "_tidy() {", "  local curcontext=$curcontext state line ret=1", "  typeset -A opt_args",

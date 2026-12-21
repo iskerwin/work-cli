@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from . import usage
 import json
 import os
 import re
@@ -822,6 +823,11 @@ ARG_ERRORS = [(r"^argument ([^:]+): ", r"\1："), (r"invalid choice: (.+?) \(cho
               (r"the following arguments are required: ", "缺少："), (r"ambiguous option: (\S+) could match (.*)", r"\1 不明确，可能是 \2")]
 
 
+COMMANDS.update(usage.COMMANDS)
+GROUPS.append(("使用说明", list(usage.COMMANDS)))
+EXAMPLES.update(usage.EXAMPLES)
+
+
 class Parser(argparse.ArgumentParser):
     """-h 的末尾逐个说明固定取值。"""
 
@@ -840,7 +846,7 @@ class Parser(argparse.ArgumentParser):
     def format_help(self) -> str:
         text, name = super().format_help().replace("usage: ", "用法：", 1), self.prog.partition(" ")[2]
         if not name:  # 命令按用途分组
-            groups = "\n".join(f"{title}\n" + "".join(f"  {pad(n, 10)}{COMMANDS[n]}\n" for n in names) for title, names in GROUPS)
+            groups = "\n".join(f"{title}\n" + "".join(f"  {pad(n, 14)}{COMMANDS[n]}\n" for n in names) for title, names in GROUPS)
             text = re.sub(r"^命令:\n(?:[ ]+.*\n)+", lambda _: groups, text, flags=re.M)
         text = re.sub(r"^(参数|选项|命令):$", r"\1", text, flags=re.M)
         for x in self._actions:
@@ -864,7 +870,7 @@ def parser() -> Parser:
     write.add_argument("-n", "--dry-run", action="store_true", help="仅预览改动，不执行")
     write.add_argument("--expect", metavar="预览码", help="指定预览码（文件在预览后改过就不执行）")
     top = Parser(prog="kb", parents=[common], description="kb：分库管理、统一搜索技术资料、产品档案和笔记",
-                 epilog="不带参数进入选择界面，不在终端时显示现状和下一步（不扫描）。\n"
+                 epilog="显示现状、下一步和常用任务（不扫描）。\n"
                         "改笔记、页面和配置的命令先列出预览再问：-n 仅预览，-y 跳过确认（仍会核对）；不在终端又没加 -y 时不执行。\n"
                         "退出码：0 完成或仅预览，1 有问题待处理，2 出错，3 没有执行（缺确认），130 取消。\n"
                         "--describe、--describe-commands 供 can 读取，--print-completion [zsh] 输出补全。")
@@ -975,6 +981,7 @@ def parser() -> Parser:
     c.add_argument("--steps", action="store_true", help="列出每一步改动")
     c = cmd("undo", write)
     c.add_argument("id", metavar="编号", nargs="?", help="历史编号（默认最近一次）")
+    usage.register(sub, [common])
     return top
 
 
@@ -1010,14 +1017,16 @@ def main(argv: list[str] | None = None) -> int:
             from . import tui
 
             return tui.helper(argv[1:])
+        if argv[:1] == ["_complete"] and len(argv) >= 2:
+            return describe.complete(argv[1], argv[2:])
         a = arguments(argv)
+        if a.command in usage.COMMANDS:
+            return usage.render(a, describe.commands(parser()))
         a.cfg = config.load()
         a.scope = a.cfg.scope(a.company, a.level)
         if a.command is None:
             if tty() and not a.json and not a.old_pages:
-                from . import tui
-
-                return tui.run(a)
+                print(usage.overview(), end="\n\n")
             a.run = cmd_check if a.old_pages else cmd_home  # 旧写法 --kb 不带命令时仍是检查
         return a.run(a)
     except (KbError, OSError, sqlite3.DatabaseError) as e:

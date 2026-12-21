@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -10,7 +11,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import ProjectError, cli, config, flows, home, index, journal, model, overview
+from . import ProjectError, cli, config, flows, home, index, journal
 from .config import Config
 
 SCRIPT = Path(__file__).with_name("tui.zsh")
@@ -73,14 +74,30 @@ def line(r: index.Row) -> str:
 
 
 def preview(cfg: Config, folder: str) -> str:
-    path = Path(folder)
-    if not (path / overview.NAME).is_file() or not overview.load(path)[0].managed:
-        files, _ = model.files_in(path, cfg)
-        return "\n".join([path.name, "", f"还没有接管，{len(files)} 个文件", "", *files[:40]])
-    p = model.load(path, cfg)
-    issues = p.issues()
-    top = [f"! {i.kind}  {i.text}" for i in issues]
-    return "\n".join([*top, *([""] if top else []), cli.details(p, [])])
+    return cli.show_folder(cfg, Path(folder), preview=True)
+
+
+def select_project(cfg: Config) -> str:
+    """只选择要查看的项目，不进入操作菜单。"""
+    rows = cli.candidates(cfg, "show")
+    if not rows:
+        raise ProjectError("没有可查看的项目，运行 project adopt 查看未接管的文件夹")
+    if not fzf_ready():
+        labels = {label: key for key, label in rows}
+        return labels.get(cli.choose("选择项目", list(labels)), "")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("FZF_DEFAULT")}
+    env.update(PROJECT_ROOT=str(cfg.root), UI_COLOR="always")
+    preview_cmd = shlex.join([sys.executable, "-P", "-m", "project", "_tui", "detail"]) + " {1}"
+    result = subprocess.run(["fzf", "--delimiter=\t", "--with-nth=2..", "--prompt=选择项目 › ",
+                             "--header=输入项目或公司筛选  Tab / ↑↓ 选择  回车查看  Esc 取消",
+                             "--bind=tab:down,btab:up", "--cycle",
+                             "--layout=reverse", "--height=85%", "--border", "--preview", preview_cmd,
+                             "--preview-window=right,55%,wrap,<100(down,55%,wrap)"],
+                            input="".join(f"{key}\t{label}\n" for key, label in rows),
+                            text=True, stdout=subprocess.PIPE, env=env, check=False)
+    if result.returncode not in (0, 1, 130):
+        raise ProjectError("项目选择器启动失败，请用 project show 加项目名查看")
+    return result.stdout.partition("\t")[0] if not result.returncode else ""
 
 
 def helper(argv: list[str]) -> int:
@@ -88,6 +105,8 @@ def helper(argv: list[str]) -> int:
     if what == "rows":
         for r in _rows(cfg):
             print(line(r))
+    elif what == "detail":
+        print(preview(cfg, str(cli.locate(cfg, rest[0]))))
     elif what == "preview":
         print(preview(cfg, rest[0]) if rest and rest[0] else "没有符合条件的项目")
     elif what == "view":

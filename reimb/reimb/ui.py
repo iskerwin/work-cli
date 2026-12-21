@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import sys
+from contextvars import ContextVar
+
+batch = ContextVar("batch", default=False)
 
 
 def tty() -> bool:
-    return sys.stdin.isatty() and sys.stdout.isatty()
+    return not batch.get() and sys.stdin.isatty() and sys.stdout.isatty()
 
 
 def ask(question: str) -> str:

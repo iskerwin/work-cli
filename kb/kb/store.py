@@ -124,6 +124,20 @@ def connect(lib: Library) -> sqlite3.Connection:
     raise AssertionError
 
 
+def cached_titles(scope: Scope):
+    for lib in scope.libraries:
+        path = config.state_path() / "index" / f"{lib.key}.db"
+        if not path.is_file():
+            continue
+        roots = {str(s.path): s.level for s in lib.roots}
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.2)) as db:
+            db.row_factory = sqlite3.Row
+            for row in db.execute("SELECT id,title,root,level,path,sig,card FROM items WHERE kind <> 'skip' ORDER BY n DESC LIMIT 500"):
+                floor = roots.get(row["root"])
+                if floor is not None and scope.sees(stricter(row["level"], floor)) and _fresh(row):
+                    yield row["id"], row["title"]
+
+
 def summary(lib: Library, scope: Scope) -> dict:
     """上次索引里的个数和时间。只读已有的索引：不建、不更新，也不看资料目录。"""
     out = {"库": lib.name, "条目": 0, "待整理": 0, "要看": 0, "上次扫描": "", "目录在": lib.path.is_dir()}

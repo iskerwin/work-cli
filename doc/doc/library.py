@@ -86,6 +86,8 @@ def private() -> list[dict]:
     out = []
     for f in sorted((config.home() / "templates").glob("*/*/*/模板.json")):
         m = json.loads(f.read_text(encoding="utf-8"))
+        if not m["当前"]:
+            continue
         scope, owner, name = f.parts[-4:-1]
         out.append({"模板": name, "范围": scope, "属于": owner, "当前": m["当前"], "版本数": len(m["版本"]), "文件": str(f.parent / m["版本"][m["当前"] - 1]["文件"])})
     return out
@@ -104,7 +106,7 @@ def choose(t: Template, customer: str = "", project: str = "", company: str = ""
     if pick and pick not in SCOPE:
         raise DocError(f"手选写 {'、'.join(SCOPE)}")
     for scope, owner in (("客户", customer), ("项目", project), ("公司", company)):
-        if owner and pick in ("", scope) and meta(scope, owner, t.name)["版本"]:
+        if owner and pick in ("", scope) and meta(scope, owner, t.name)["当前"]:
             return file_of(scope, owner, t.name), f"{scope} {owner}"
     if t.path and pick in ("", "通用"):
         return t.path, "通用"

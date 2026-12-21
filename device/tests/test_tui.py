@@ -134,7 +134,7 @@ def test_real_fzf_screen_opens_lists_devices_and_quits(work, project):
     env = {k: v for k, v in os.environ.items() if not k.startswith('FZF_')} | {'TERM': 'xterm-256color'}
     pid, fd = pty.fork()
     if pid == 0:
-        os.execvpe(sys.executable, [sys.executable, '-m', 'device'], env)
+        os.execvpe(sys.executable, [sys.executable, "-c", "from device import tui; from argparse import Namespace; raise SystemExit(tui.run(Namespace(root=None)))"], env)
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 160, 0, 0))
 
     def read(seconds):

@@ -2,12 +2,18 @@
 
 把密钥、恢复码等文件放进 macOS 的加密映像（AES-256 的 DMG），核对、取回和备份。加密、口令都由系统的 `hdiutil` 处理，vault 不经手口令，也不显示任何文件内容。
 
+## 按任务操作
+
+运行 `vault help 保存` 看步骤和核对方法。也可查取回、备份。Tab 只补本地文件和命令参数。查用法和自检不会解锁映像，映像内文件名仅按需查看。
+
+`vault doctor` 查看本机条件，`vault capabilities --json` 输出命令、参数、示例和任务步骤。
+
 独立安装后直接运行 `vault`。旧版切换说明见[迁移方案](docs/迁移方案.md)。
 
 ```sh
 uv sync
 uv run vault status      # 映像是否可用、是否打开，不解锁
-uv run vault             # 选择界面，上方是现状和下一步；不在终端时只显示这两样
+uv run vault             # 查看现状和下一步
 ```
 
 还没有映像时，`vault` 会提示运行 `vault create`。看现状从不解锁，也不列出里面的内容。

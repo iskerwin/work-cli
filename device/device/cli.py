@@ -1,10 +1,11 @@
 """device 命令行：正式命令 list show add edit scan point install platform accept service backup check ledger adopt config
 history undo；desk 时期的命令和中文别名照常可用（换成正式命令执行）。
 
-不带参数在终端里进入选择界面；会改文件的命令先预览，-y 直接执行，-n 仅预览。"""
+显示现状、下一步和常用任务；会改文件的命令先预览，-y 直接执行，-n 仅预览。"""
 from __future__ import annotations
 
 import argparse
+from . import usage
 import contextlib
 import io
 import re
@@ -94,6 +95,10 @@ ARG_ERRORS = [(r'^argument ([^:]+): ', r'\1：'), (r"invalid choice: '?([^' ]+)'
               (r'the following arguments are required: ', '还要输入 '), (r'ambiguous option: (\S+) could match (.*)', r'\1 不明确，可能是 \2')]
 
 
+COMMANDS.update(usage.COMMANDS)
+GROUPS.append(("使用说明", list(usage.COMMANDS)))
+
+
 class Parser(argparse.ArgumentParser):
     """-h 的末尾逐个说明固定取值；报错用中文，退出码 2。"""
 
@@ -138,10 +143,10 @@ def parser() -> Parser:
     write = argparse.ArgumentParser(add_help=False)
     write.add_argument('-y', '--yes', action='store_true', help='跳过确认，直接执行')
     write.add_argument('-n', '--dry-run', action='store_true', help='仅预览改动，不执行')
-    groups = '\n\n'.join(f'{g}\n' + '\n'.join(f'  device {ui.pad(n, 10)}{COMMANDS[n]}' for n in names) for g, names in GROUPS)
+    groups = '\n\n'.join(f'{g}\n' + '\n'.join(f'  device {ui.pad(n, 14)}{COMMANDS[n]}' for n in names) for g, names in GROUPS)
     top = Parser(prog='device', parents=[common], usage='device [<命令>] [-h] [--root 目录] [--json]',
                  description='device：智慧消防及弱电智能化设备，从安装照片到验收和维护\n\n'
-                             f'  device           打开选择界面（非交互时显示现状和下一步）\n\n{groups}',
+                             f'  device           显示现状、下一步和常用任务\n\n{groups}',
                  epilog=describe.shown('') + '\n\n会改文件的命令先列出预览，确认后执行；-n 仅预览，-y 跳过确认（检查照做）。\n'
                         '退出码：0 完成或仅预览，1 有待处理事项或冲突，2 出错，3 没有执行（没有确认，或非交互时缺 -y），130 中断。\n\n'
                         'device <命令> -h 查看每个命令的用法。\n'
@@ -309,6 +314,7 @@ def parser() -> Parser:
     c.add_argument('--steps', action='store_true', help='列出每一步改动')
     c = cmd('undo', write)
     c.add_argument('编号', nargs='?', help='历史编号（默认最近一次可撤销的）')
+    usage.register(sub, [common])
     return top
 
 
@@ -385,15 +391,15 @@ def main(argv: list[str] | None = None) -> int:
         for key, value in (('root', None), ('json', False), ('yes', False), ('dry_run', False)):
             if not hasattr(a, key):
                 setattr(a, key, value)
+        if a.command in usage.COMMANDS:
+            return usage.render(a, describe.commands(parser()))
         index.preview = a.dry_run
         if a.command is None:
             now = home.status(a.root)
-            if a.json or not ui.tty() or not now['已配置']:
-                ui.dump(now) if a.json else print(home.text(now))
-                return 0
-            from . import tui
-
-            return tui.run(a)
+            if not a.json and ui.tty():
+                print(usage.overview(), end="\n\n")
+            ui.dump(now) if a.json else print(home.text(now))
+            return 0
         return run_json(a) if a.json else a.run(a) or 0
     except DeviceError as e:
         if '--json' in argv:

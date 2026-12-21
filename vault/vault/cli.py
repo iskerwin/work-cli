@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from . import usage
 import json
 import os
 import re
@@ -230,6 +231,11 @@ ARG_ERRORS = [(r"^argument ([^:]+): ", r"\1："), (r"invalid choice: (.+?) \(cho
               (r"the following arguments are required: ", "缺少："), (r"ambiguous option: (\S+) could match (.*)", r"\1 不明确，可能是 \2")]
 
 
+COMMANDS.update(usage.COMMANDS)
+GROUPS.append(("使用说明", list(usage.COMMANDS)))
+EXAMPLES.update(usage.EXAMPLES)
+
+
 class Parser(argparse.ArgumentParser):
     def __init__(self, *args, **kw):
         super().__init__(*args, **{**kw, "add_help": False, "allow_abbrev": False, "formatter_class": argparse.RawDescriptionHelpFormatter})
@@ -243,7 +249,7 @@ class Parser(argparse.ArgumentParser):
     def format_help(self) -> str:
         text = super().format_help().replace("usage: ", "用法：", 1)
         if self.prog == "vault":  # 命令按用途分组
-            groups = "\n".join(f"{title}\n" + "".join(f"  {pad(n, 10)}{COMMANDS[n]}\n" for n in names) for title, names in GROUPS)
+            groups = "\n".join(f"{title}\n" + "".join(f"  {pad(n, 14)}{COMMANDS[n]}\n" for n in names) for title, names in GROUPS)
             text = re.sub(r"^命令:\n(?:[ ]+.*\n)+", lambda _: groups, text, flags=re.M)
         text = re.sub(r"^(参数|选项):$", r"\1", text, flags=re.M)
         return f"{text.rstrip()}\n\n示例\n" + "".join(f"  {x}\n" for x in EXAMPLES[self.prog.partition(' ')[2]])
@@ -259,7 +265,7 @@ def parser() -> Parser:
     write = argparse.ArgumentParser(add_help=False, parents=[look])
     write.add_argument("-y", "--yes", action="store_true", help="跳过确认，直接执行")
     top = Parser(prog="vault", parents=[common], description="vault：管理加密映像中的密钥和恢复码",
-                 epilog="不带参数进入选择界面，不在终端时显示现状和下一步（都不解锁）。\n"
+                 epilog="显示现状、下一步和常用任务（都不解锁）。\n"
                         "会写文件的命令先列出预览再问：-n 仅预览，-y 跳过确认（仍会核对）；不在终端又没加 -y 时不执行。\n"
                         "open、close 不写文件，直接执行，没有 -y。\n"
                         "口令只由系统在终端里询问，没有任何传口令的参数。映像里的位置可以写成 vault:位置。\n"
@@ -294,6 +300,7 @@ def parser() -> Parser:
     c = cmd("restore", write)
     c.add_argument("backup", metavar="备份", help="vault backup 生成的 .dmg（旁边要有校验文件）")
     c.add_argument("dest", metavar="目标", help="新映像的路径（不能已存在）")
+    usage.register(sub, [common])
     return top
 
 
@@ -321,15 +328,15 @@ def main(argv: list[str] | None = None) -> int:
         for key, value in (("json", False), ("yes", False), ("dry_run", False)):
             if not hasattr(a, key):
                 setattr(a, key, value)
+        if a.command in usage.COMMANDS:
+            return usage.render(a, describe.commands(parser()))
         a.given = getattr(a, "image", None)
         a.image = config.image(a.given)
         with system.interruptible():
-            if a.command is None and (a.json or not tty()):
-                return home(a)
             if a.command is None:
-                from . import tui
-
-                return tui.run(a)
+                if tty() and not a.json:
+                    print(usage.overview(), end="\n\n")
+                return home(a)
             return a.run(a)
     except BrokenPipeError:
         sys.stderr.close()

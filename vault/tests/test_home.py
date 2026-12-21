@@ -51,7 +51,7 @@ def test_every_node_has_examples_that_parse(run):
             assert n["path"] in ("vault", f"vault {a.command}")
     effect = {n["path"]: n["effect"] for n in nodes}
     assert effect["vault add"] == "new,move" and effect["vault get"] == "new"
-    assert {k for k, v in effect.items() if v == "read"} == {"vault", "vault list", "vault status", "vault check"}
+    assert {k for k, v in effect.items() if v == "read"} == {"vault", "vault list", "vault status", "vault check", "vault help", "vault capabilities", "vault doctor"}
     assert set(describe.EFFECT) == set(cli.COMMANDS)
 
 

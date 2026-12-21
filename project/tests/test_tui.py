@@ -30,6 +30,9 @@ if args == ["list"]:
 elif args[0] == "fill" and len(args) == 2:
     if args[1] == "开工报告":
         sys.exit("doc：「开工报告」不能按数据填，用 doc use 复制后再填")
+    if args[1] == "会议纪要":
+        print("表单    项目名称\n表单    议题")
+        sys.exit(0)
     if args[1] == "设备清单":
         print(json.dumps({"标题": "x", "项目名称": "", "编制单位": "", "编制日期": "", "明细": []}, ensure_ascii=False))
     else:
@@ -342,7 +345,7 @@ def test_numbered_menu_keeps_root(made, work, decoy, tools, monkeypatch, capsys)
     note = list(flows.PROJECT).index("note") + 1
     answers = iter(["1", str(note), "菜单里记的", "y", "g", "", "q"])
     monkeypatch.setattr("builtins.input", lambda *_: next(answers))
-    assert cli.main(["--root", str(work)]) == 0
+    assert tui.run(cli.config.load(work)) == 0
     out = capsys.readouterr().out
     assert "1 个项目，进行中 1" in out and "下一步  project list" in out
     assert "菜单里记的" in (made / "项目概览.md").read_text()
@@ -436,3 +439,8 @@ def test_paused_only_in_all_and_filter(made, work, run, js):
     assert names("--view", "最近使用") == names("--view", "待处理") == []
     assert names("--view", "待处理", "--status", "已暂停") == ["广州_滨江大楼"]
     assert names("--view", "全部") == names("--status", "已暂停") == ["广州_滨江大楼"]
+
+
+def test_doc_form_fields(made, cfg, tools):
+    form = docs.form(cfg, "会议纪要")
+    assert form.fields == ["项目名称", "议题"] and not form.sheet

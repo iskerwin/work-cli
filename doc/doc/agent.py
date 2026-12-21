@@ -6,7 +6,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import DocError, archive, config, library
+from . import DocError, archive, config, guide, library
 from .config import Config
 
 AGENT = {"claude": "Claude Code", "codex": "Codex"}
@@ -26,6 +26,10 @@ def steps(request: str, t: library.Template | None, files: list[Path]) -> list[s
     """规则排出来的本地步骤；多件事就分几段。"""
     out = []
     text = f"{t.name if t else ''} {request}"
+    if "验收" in text and ("合同" in text or files):
+        return [f"{k}：{v}" for k, v in guide.FLOWS["验收"][1][:3]]
+    if "报价" in text and re.search("格式|规范|排版", text):
+        return [f"{k}：{v}" for k, v in guide.FLOWS["规范"][1]]
     for rx, name, rows in STEPS:
         if re.search(rx, text, re.I):
             out += [f"{name}：{r}" for r in rows]

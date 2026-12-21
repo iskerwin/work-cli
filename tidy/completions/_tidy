@@ -1,4 +1,8 @@
 #compdef tidy
+_tidy_history() {
+  local -a rows; rows=(${(f)"$(command tidy _complete history "$line[1]" 2>/dev/null)"})
+  _describe -t operations 记录 rows
+}
 # 由 tidy --print-completion 生成，不要手改；改了命令后重新生成（tests 会核对）
 
 _tidy_scope() {
@@ -38,17 +42,20 @@ _tidy() {
     local curcontext="${curcontext%:*}:local-ordered"
     local -a found labels
     found=( sort rename archive ask )
-    labels=( 'sort     -- 整理散落或放错位置的文件' 'rename   -- 按命名规则重命名文件' 'archive  -- 将指定文件归档到指定目录' 'ask      -- 处理待定问题（归位、指定目录或保留）' )
+    labels=( 'sort          -- 整理散落或放错位置的文件' 'rename        -- 按命名规则重命名文件' 'archive       -- 将指定文件归档到指定目录' 'ask           -- 处理待定问题（归位、指定目录或保留）' )
     compadd -V '整理归档' -X '整理归档' -l -d labels -a found && ret=0
     found=( find dupes )
-    labels=( 'find     -- 按名称查找文件（默认在 Work 中）' 'dupes    -- 按内容查找重复文件（只看不动）' )
+    labels=( 'find          -- 按名称查找文件（默认在 Work 中）' 'dupes         -- 按内容查找重复文件（只看不动）' )
     compadd -V '查找与查重' -X '查找与查重' -l -d labels -a found && ret=0
     found=( keep rules )
-    labels=( 'keep     -- 固定文件的名字或位置' 'rules    -- 查看或删除学到的归位规则' )
+    labels=( 'keep          -- 固定文件的名字或位置' 'rules         -- 查看或删除学到的归位规则' )
     compadd -V '规则设置' -X '规则设置' -l -d labels -a found && ret=0
     found=( check health models history undo )
-    labels=( 'check    -- 核对目录和 AGENTS.md 的表格' 'health   -- 查看备份、磁盘空间和待定问题' 'models   -- 列出归位建议可用的模型渠道' 'history  -- 查看操作记录' 'undo     -- 撤销一次操作' )
+    labels=( 'check         -- 核对目录和 AGENTS.md 的表格' 'health        -- 查看备份、磁盘空间和待定问题' 'models        -- 列出归位建议可用的模型渠道' 'history       -- 查看操作记录' 'undo          -- 撤销一次操作' )
     compadd -V '检查与记录' -X '检查与记录' -l -d labels -a found && ret=0
+    found=( help capabilities doctor )
+    labels=( 'help          -- 按任务或命令查步骤' 'capabilities  -- 列出可用命令和流程' 'doctor        -- 检查命令和配套程序' )
+    compadd -V '使用说明' -X '使用说明' -l -d labels -a found && ret=0
     return ret
   fi
   [[ $state == rest ]] || return ret
@@ -152,7 +159,7 @@ _tidy() {
       '(-h --help)--help[显示用法]' \
       '(--json)--json[输出 JSON]' \
       '(--legacy)--legacy[查看旧操作记录]' \
-      '::编号: ' ;;
+      '::编号:_tidy_history' ;;
     undo) _arguments -s '(-h --help)-h[显示用法]' \
       '(-h --help)--help[显示用法]' \
       '(--json)--json[输出 JSON]' \
@@ -160,8 +167,18 @@ _tidy() {
       '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
       '(-y --yes)-y[跳过确认，直接执行]' \
       '(-y --yes)--yes[跳过确认，直接执行]' \
-      '::编号: ' \
+      '::编号:_tidy_history' \
       '(--legacy)--legacy[退回旧操作（保留原日志和空目录）]' ;;
+    help) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--json)--json[输出 JSON]' \
+      '*:任务:((归档\:"把文件归入指定目录" 整理\:"整理下载目录并查找文件" 查重\:"查找重复文件"))' ;;
+    capabilities) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--json)--json[输出 JSON]' ;;
+    doctor) _arguments -s '(-h --help)-h[显示用法]' \
+      '(-h --help)--help[显示用法]' \
+      '(--json)--json[输出 JSON]' ;;
   esac
 }
 

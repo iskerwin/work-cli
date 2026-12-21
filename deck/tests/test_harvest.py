@@ -144,3 +144,32 @@ def test_the_draft_prompt_has_the_rules_notes_and_hand_written_pages_only(setup,
 def test_knowledge_schema_is_strict():
     item = harvest.KNOWLEDGE_SCHEMA["properties"]["edits"]["items"]
     assert item["additionalProperties"] is False and set(item["required"]) == set(item["properties"])
+
+
+def test_dry_run_has_no_side_effects(setup, tmp_path, monkeypatch):
+    task, _, _, dest = setup
+    monkeypatch.setattr(harvest, "draft", lambda *args: pytest.fail("preview must not contact a model"))
+    monkeypatch.setattr(cli.common, "output_dir", lambda *args: pytest.fail("preview must not create a report"))
+    assert cli.main(["harvest", str(task), "--project", "zj", "--to", str(dest), "--model", "claude", "-n"]) == 0
+
+
+def test_copy_presentation_locally(tmp_path, monkeypatch):
+    from zipfile import ZipFile
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli.subprocess, "call", lambda *args: pytest.fail("unexpected external call"))
+    src = tmp_path / "模板.pptx"
+    with ZipFile(src, "w") as z:
+        z.writestr("ppt/presentation.xml", "<presentation/>")
+    dst = tmp_path / "汇报.pptx"
+    args = ["new", "--from", "模板.pptx", "-o", "汇报.pptx"]
+    assert cli.main([*args, "-n"]) == 0 and not dst.exists()
+    assert cli.main([*args, "-y"]) == 0 and dst.read_bytes() == src.read_bytes()
+    assert cli.main([*args, "-y"]) == 2
+
+
+def test_archive_json_preview(setup, capsys):
+    import json
+    task, _, _, dest = setup
+    assert cli.main(["harvest", str(task), "--project", "zj", "--to", str(dest), "--json", "-n"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert not result["已执行"] and result["模型"] == "none" and result["成品"]

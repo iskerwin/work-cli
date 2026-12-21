@@ -6,6 +6,21 @@ _stock_1() {
   _describe -V -t values '内容' found
 }
 _stock_2() {
+  local -a vals; vals=(${(f)"$(command stock _complete 公司 2>/dev/null)"}); compadd -a vals
+}
+_stock_3() {
+  local -a vals; vals=(${(f)"$(command stock _complete 位置 2>/dev/null)"}); compadd -a vals
+}
+_stock_4() {
+  local -a vals; vals=(${(f)"$(command stock _complete 项目 2>/dev/null)"}); compadd -a vals
+}
+_stock_5() {
+  local -a vals; vals=(${(f)"$(command stock _complete 供应商 2>/dev/null)"}); compadd -a vals
+}
+_stock_6() {
+  local -a vals; vals=(${(f)"$(command stock _complete 编号 2>/dev/null)"}); compadd -a vals
+}
+_stock_7() {
   compset -P '*[,，]'
   if compset -P '管理='; then
     local -a found=( '数量:只记数量，先进先出' '批次:按批次管理，领用时列出批次' '分段:线缆等按段管理，记每段余长' '序列号:逐台管理，每台一个序列号' )
@@ -23,7 +38,10 @@ _stock_2() {
   local -a found=( '名称:物品名称' '分类:物品分类（如 线缆、工具）' '规格:规格' '品牌:品牌' '型号:型号' '单位:基本单位（如 米、台）' '管理:库存管理方式' '成本:成本计算方式' '最低库存:低于此数量时提醒' '质保:质保月数' '供应商:默认供应商' '参考价:含税参考单价' '备注:其他说明' '状态:是否使用' )
   _describe -V -t fields 字段 found -S '='
 }
-_stock_3() {
+_stock_8() {
+  local -a vals; vals=(${(f)"$(command stock _complete 物品 2>/dev/null)"}); compadd -a vals
+}
+_stock_9() {
   compset -P '*[,，]'
   if compset -P '结算='; then
     local -a found=( '现款:货到或下单即付' '账期:按天数计算应付日' '月结:次月起按天数计算应付日' '预付:先付款后发货' )
@@ -37,45 +55,48 @@ _stock_3() {
   local -a found=( '名称:供应商全称' '联系人:联系人姓名' '电话:联系电话' '结算:结算方式' '账期:账期天数' '收款账户:收款账户的引用（不存密码）' '供货:供货范围' '备注:其他说明' '状态:是否使用' )
   _describe -V -t fields 字段 found -S '='
 }
-_stock_4() {
+_stock_10() {
   compset -P '*[,，]'
   if compset -P '*='; then _message 值; return; fi
   local -a found=( '物品:物品编号、条码或名称' '数量:数量和单位（如 5箱、380米）' '单价:含税单价（按数量所用单位；空为未知）' '不含税单价:不含税单价（要写税率）' '税率:税率（如 13%）' '项目:按项目分配（如 甲项目:3箱;乙项目:2箱）' )
   _describe -V -t fields 字段 found -S '='
 }
-_stock_5() {
+_stock_11() {
   local -a found=( '正式:先下单，再分批收货、付款' '快速:下单、收货（可加付款）一次完成' '历史:补录以前的采购，只进价格历史，不动库存' )
   _describe -V -t values '方式' found
 }
-_stock_6() {
+_stock_12() {
   if compset -P '*:*:'; then _message 分摊; elif compset -P '*=*:'; then
     local -a found=( '金额:按各行金额比例分摊（默认）' '数量:按各行数量比例分摊' '指定:按写明的各行金额分摊（如 1=150;2=50）' '单独:不进物品成本，单独列为费用' )
     _describe -V -t values 分摊方式 found
   else _message '名称=金额'; fi
 }
-_stock_7() {
+_stock_13() {
   compset -P '*[,，]'
   if compset -P '*='; then _message 值; return; fi
   local -a found=( '物品:物品编号、条码或名称' '数量:数量和单位（如 5箱）' '需要日期:什么时候要（如 2026-12-31）' '预算单价:含税预算单价' )
   _describe -V -t fields 字段 found -S '='
 }
-_stock_8() {
+_stock_14() {
+  local -a vals; vals=(${(f)"$(command stock _complete 采购单 2>/dev/null)"}); compadd -a vals
+}
+_stock_15() {
   compset -P '*[,，]'
   if compset -P '*='; then _message 值; return; fi
   local -a found=( '行:采购单的行号（单行时可省略）' '数量:退回数量' '批次:指定批次' '序列号:序列号，分号隔开' )
   _describe -V -t fields 字段 found -S '='
 }
-_stock_9() {
+_stock_16() {
   local -a found=( '退款:减少应付，已付的转为待退' '换货:应付不变，等供应商补货后再收' )
   _describe -V -t values '方式' found
 }
-_stock_10() {
+_stock_17() {
   compset -P '*[,，]'
   if compset -P '*='; then _message 值; return; fi
   local -a found=( '行:采购单的行号（默认第 1 行，单行时可省略）' '数量:实收数量（默认全部待收；可按箱，如 5箱）' '损坏:其中损坏的数量' '待检:其中待检的数量' '批号:供应商批号' '换算:这一批每包装的实际数量（如 箱=300）' '序列号:序列号，分号隔开' '分段:各段长度，分号隔开（如 305;200）' )
   _describe -V -t fields 字段 found -S '='
 }
-_stock_11() {
+_stock_18() {
   compset -P '*[,，]'
   if compset -P '暂估='; then
     local -a found=( '是:单价是估计的，以后再补实际价' )
@@ -85,102 +106,102 @@ _stock_11() {
   local -a found=( '物品:物品编号或名称' '数量:数量（如 5箱）' '单价:含税单价，空为未知' '暂估:单价是估计的写 是' '所有者:所属公司或客户' '位置:存放位置' '保管人:保管人' '项目:指定给哪个项目' '批号:供应商批号' '序列号:分号隔开' '分段:各段长度，分号隔开' '供应商:来源供应商' '入库日期:原入库日期' )
   _describe -V -t fields 字段 found -S '='
 }
-_stock_12() {
+_stock_19() {
   compset -P '*[,，]'
   if compset -P '*='; then _message 值; return; fi
   local -a found=( '物品:物品编号、条码或名称' '数量:数量和单位（如 380米）' '根数:要几段同样长的（分段物品）' '批次:指定批次' '库存:指定库存行编号（如某一段线）' '序列号:序列号，分号隔开' '所有者:从哪家公司的库存取' '位置:从哪个位置取' )
   _describe -V -t fields 字段 found -S '='
 }
-_stock_13() {
+_stock_20() {
   compset -P '*[,，]'
   if compset -P '*='; then _message 值; return; fi
   local -a found=( '物品:物品编号、条码或名称' '数量:数量（多段余料用分号隔开，如 20;15）' '批次:指定批次' '序列号:序列号，分号隔开' )
   _describe -V -t fields 字段 found -S '='
 }
-_stock_14() {
+_stock_21() {
   local -a found=( '良品:可以正常领用' '待检:等待质检，不能领用' '损坏:已损坏，等待退换或报废' )
   _describe -V -t values '状态' found
 }
-_stock_15() {
+_stock_22() {
   local -a found=( '良品:可以正常领用' '待检:等待质检，不能领用' '损坏:已损坏，等待退换或报废' )
   _describe -V -t values '结果' found
 }
-_stock_16() {
+_stock_23() {
   compset -P '*[,，]'
   if compset -P '*='; then _message 值; return; fi
   local -a found=( '物品:物品编号、条码或名称' '数量:数量和单位（如 380米）' '所有者:从哪家公司的库存取' )
   _describe -V -t fields 字段 found -S '='
 }
-_stock_17() {
+_stock_24() {
   local -a found=( '定金:下单时先付的部分' '尾款:付清余下的部分' '预付款:先付给供应商，以后再核销到采购单' '现款:货到即付' '分期:按约定分次付' '月结:按月合并付款' )
   _describe -V -t values '类型' found
 }
-_stock_18() {
+_stock_25() {
   local -a found=( '对公转账:公司账户转账' '个人转账:个人账户转账' '微信:微信支付' '支付宝:支付宝付款' '现金:现金支付' '承兑:承兑汇票' )
   _describe -V -t values '方式' found
 }
-_stock_19() {
+_stock_26() {
   compset -P '*[,，]'
   if compset -P '*='; then _message 值; return; fi
   local -a found=( '物品:物品编号、条码或名称' '单价:含税单价（如 600/箱）' '不含税单价:不含税单价（要写税率）' '税率:税率（如 13%）' '数量:起订数量' )
   _describe -V -t fields 字段 found -S '='
 }
-_stock_20() {
+_stock_27() {
   local -a found=( '含税:都换成含税单价比较（默认）' '不含税:都换成不含税单价比较，税率未知的不参与' )
   _describe -V -t values '口径' found
 }
-_stock_21() {
+_stock_28() {
   compset -P '*[,，]'
   if compset -P '*='; then _message 值; return; fi
   local -a found=( '物品:物品编号、条码或名称' '数量:数量' '单价:手工指定成本单价' '税率:税率（如 13%）' '系数:这一行单独用的系数' )
   _describe -V -t fields 字段 found -S '='
 }
-_stock_22() {
+_stock_29() {
   local -a found=( '库存价:在库的平均成本' '最近价:最近一次有效的含税进价（默认）' '最低价:历史最低含税进价' '参考价:物品资料里的参考价' )
   _describe -V -t values '来源' found
 }
-_stock_23() {
+_stock_30() {
   if compset -P '*='; then _message 数值; return; fi
   local -a found=( '不计:不算安装费（默认）' '比例:按材料报价的百分比（如 比例=15%）' '单位:按每个单位多少元（如 单位=50/台，几种单位用分号隔开）' '固定:整单一笔（如 固定=3000）' )
   _describe -V -t values 算法 found
 }
-_stock_24() {
+_stock_31() {
   local -a found=( '分:单价不取整，行合计四舍五入到分（默认）' '元:报价单价先取整到元（与 doc 底价单一致，列出差额）' )
   _describe -V -t values '取整' found
 }
-_stock_25() {
+_stock_32() {
   local -a found=( '采购:采购单或合同明细，确认后开采购单' '送货单:送货单，确认后按采购单收货' '付款凭证:转账回单或付款截图，确认后登记付款' '发票:发票，确认后登记并关联采购单' '报价:供应商报价，确认后进价格历史' )
   _describe -V -t values '种类' found
 }
-_stock_26() {
+_stock_33() {
   local -a found=( 'local:只在本机识别（默认）' 'claude:本机识别后再交给 Claude 复核（会发送原件）' 'codex:本机识别后再交给 Codex 复核（会发送原件）' )
   _describe -V -t values '渠道' found
 }
-_stock_27() {
+_stock_34() {
   compset -P '*[,，]'
   if compset -P '*='; then _message 值; return; fi
   local -a found=( '物品:物品编号或名称' '数量:数量' '单价:含税单价' '不含税单价:不含税单价' '税率:税率' )
   _describe -V -t fields 字段 found -S '='
 }
-_stock_28() {
+_stock_35() {
   compset -P '*[,，]'
   if compset -P '*='; then _message 值; return; fi
   local -a found=( '供应商:供应商名称' '日期:单据日期' '金额:价税合计或付款金额' '税额:发票税额' '发票号:发票号码' '流水号:付款流水号' '单号:原单号' )
   _describe -V -t fields 字段 found -S '='
 }
-_stock_29() {
+_stock_36() {
   local -a found=( '提醒:缺货、逾期、待付、待开票、预留到期等待处理事项' '库存:按位置、所有者、保管人的现存分布' '流水:物品或项目的出入库流水' '项目:项目成本明细和合计' '预算:项目需求、预算和实际对比' '供应商:供应商往来汇总' '对账:某供应商的对账单（需 --supplier）' '采购:采购单及交付、付款、发票状态' '付款:付款和退款记录' '发票:发票和关联的采购单' '往来:代付、跨公司使用的金额（不改变所有权）' '垫付:个人垫付和报销关联' '借还:借出未还的物品' '预留:项目预留和剩余数量' '盘点:盘点差异记录' '呆滞:长期没有动过的库存' '交接:领用、退库的交接记录（供 device 登记）' '质保:在库和已领用批次的质保到期日' '自检:核对现存、流水和成本池是否一致' )
   _describe -V -t values '报表' found
 }
-_stock_30() {
+_stock_37() {
   local -a found=( '物品:物品资料（按编号或名称规格更新，没有的新增）' '供应商:供应商资料' '项目:项目（Excel 或 project show --json 的结果）' '期初:期初库存和暂估' '历史采购:以前的采购，只进价格历史' '采购:采购明细，按供应商各开一单' '报价:供应商报价' '需求:项目物料需求' '设备编号:把 device 的永久编号对到序列号' )
   _describe -V -t values '种类' found
 }
-_stock_31() {
+_stock_38() {
   local -a found=( '默认公司:没写公司时使用的公司' '默认位置:没写位置时使用的仓库' '操作人:记在单据上的操作人' '报价系数:测算报价用的系数（默认 1.15）' '提前提醒天数:到期前几天开始提醒（默认 7）' '盘点周期:多少天没盘点时提醒（默认 90）' '涨价提醒:单价和上次相差百分之几时提醒（默认 20）' )
   _describe -V -t values '设置项' found
 }
-_stock_32() {
+_stock_39() {
   compset -P '*[,，]'
   if compset -P '类型='; then
     local -a found=( '本公司:自己的公司，可采购、付款和持有' '客户:客户提供的物品归客户所有' )
@@ -194,7 +215,7 @@ _stock_32() {
   local -a found=( '名称:公司名称' '类型:公司类型' '备注:其他说明' '状态:是否使用' )
   _describe -V -t fields 字段 found -S '='
 }
-_stock_33() {
+_stock_40() {
   compset -P '*[,，]'
   if compset -P '类型='; then
     local -a found=( '仓库:公司仓库' '办公室:办公室存放' '个人:个人保管' '现场:项目现场，不参与其他项目领用' )
@@ -208,7 +229,7 @@ _stock_33() {
   local -a found=( '名称:位置名称' '类型:位置类型' '公司:所属公司' '保管人:默认保管人' '备注:其他说明' '状态:是否使用' )
   _describe -V -t fields 字段 found -S '='
 }
-_stock_34() {
+_stock_41() {
   compset -P '*[,，]'
   if compset -P '状态='; then
     local -a found=( '启用:正常使用' '停用:保留历史，新单据不能选' )
@@ -218,9 +239,16 @@ _stock_34() {
   local -a found=( '名称:项目名称' '公司:所属公司' '来源:项目文件夹或编号' '备注:其他说明' '状态:是否使用' )
   _describe -V -t fields 字段 found -S '='
 }
-_stock_35() {
+_stock_42() {
   local -a found=( '采购:采购单' '入库:入库单' '直发:直发单' '期初:期初单' '领用:领用单' '消耗:消耗单' '退库:退库单' '借出:借出单' '归还:归还单' '调拨:调拨单' '到货:到货单' '报废:报废单' '盘点:盘点单' '调整:调整单' '质检:质检单' '采购退货:采购退货单' '预留:预留单' '释放:释放单' '需求:需求单' '付款:付款单' '退款:退款单' '核销:核销单' '报销:报销单' '发票:发票单' '报价:报价单' '改价:改价单' '冲销:冲销单' '资料:资料单' '扫描:扫描单' '恢复:恢复单' )
   _describe -V -t values '类型' found
+}
+_stock_43() {
+  local -a vals; vals=(${(f)"$(command stock _complete 单号 2>/dev/null)"}); compadd -a vals
+}
+_stock_44() {
+  local -a found=( '建账:设置公司、仓库和物品' '采购:下采购单并收货入库' '库存:登记期初库存并核对数量' )
+  _describe -V -t tasks 任务 found
 }
 
 _stock() {
@@ -230,23 +258,26 @@ _stock() {
     local curcontext="${curcontext%:*}:local-ordered"
     local -a found labels
     found=( list show report )
-    labels=( 'list       -- 列出物品、库存、采购单和资料' 'show       -- 查看物品、单据、批次、设备或项目详情' 'report     -- 查看报表和提醒，导出 Excel' )
+    labels=( 'list          -- 列出物品、库存、采购单和资料' 'show          -- 查看物品、单据、批次、设备或项目详情' 'report        -- 查看报表和提醒，导出 Excel' )
     compadd -V '查询与报表' -X '查询与报表' -l -d labels -a found && ret=0
     found=( purchase inventory scan )
-    labels=( 'purchase   -- 管理需求、计划、采购单和供应商退货' 'inventory  -- 办理入库、领用、退库、借还、调拨和盘点' 'scan       -- 识别单据和条码，确认后入账' )
+    labels=( 'purchase      -- 管理需求、计划、采购单和供应商退货' 'inventory     -- 办理入库、领用、退库、借还、调拨和盘点' 'scan          -- 识别单据和条码，确认后入账' )
     compadd -V '采购与库存' -X '采购与库存' -l -d labels -a found && ret=0
     found=( settle price )
-    labels=( 'settle     -- 登记付款、退款、发票和报销' 'price      -- 登记报价，比价和测算成本' )
+    labels=( 'settle        -- 登记付款、退款、发票和报销' 'price         -- 登记报价，比价和测算成本' )
     compadd -V '结算与价格' -X '结算与价格' -l -d labels -a found && ret=0
     found=( item supplier adopt )
-    labels=( 'item       -- 管理物品、条码、包装换算和标签' 'supplier   -- 管理供应商档案' 'adopt      -- 导入 Excel 资料、期初和历史采购' )
+    labels=( 'item          -- 管理物品、条码、包装换算和标签' 'supplier      -- 管理供应商档案' 'adopt         -- 导入 Excel 资料、期初和历史采购' )
     compadd -V '基础资料' -X '基础资料' -l -d labels -a found && ret=0
     found=( config )
-    labels=( 'config     -- 管理公司、位置、项目、设置和备份' )
+    labels=( 'config        -- 管理公司、位置、项目、设置和备份' )
     compadd -V '系统设置' -X '系统设置' -l -d labels -a found && ret=0
     found=( history undo )
-    labels=( 'history    -- 查看操作历史' 'undo       -- 冲销指定单据（有后续单据时先列出）' )
+    labels=( 'history       -- 查看操作历史' 'undo          -- 冲销指定单据（有后续单据时先列出）' )
     compadd -V '操作记录' -X '操作记录' -l -d labels -a found && ret=0
+    found=( help capabilities doctor )
+    labels=( 'help          -- 按任务或命令查步骤' 'capabilities  -- 列出可用命令和流程' 'doctor        -- 检查命令和配套程序' )
+    compadd -V '使用说明' -X '使用说明' -l -d labels -a found && ret=0
     return ret
   fi
   shift words; (( CURRENT-- ))
@@ -259,17 +290,17 @@ _stock() {
         '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
         '::内容:_stock_1' \
         '*:关键词: ' \
-        '(--owner)--owner[指定所有者公司]:公司: ' \
-        '(--location)--location[指定存放位置]:位置: ' \
-        '(--project)--project[指定项目]:项目: ' \
-        '(--supplier)--supplier[指定供应商]:供应商: ' \
+        '(--owner)--owner[指定所有者公司]:公司:_stock_2' \
+        '(--location)--location[指定存放位置]:位置:_stock_3' \
+        '(--project)--project[指定项目]:项目:_stock_4' \
+        '(--supplier)--supplier[指定供应商]:供应商:_stock_5' \
         '(--export)--export[导出为 Excel 或 CSV（不覆盖已有文件）]:文件:_files'
       ;;
     show)
       _arguments -s -S '(-h --help)-h[显示用法]' \
         '(-h --help)--help[显示用法]' \
         '(--json)--json[输出 JSON]' \
-        ':编号: '
+        ':编号:_stock_6'
       ;;
     item)
       if (( CURRENT == 2 )); then
@@ -295,7 +326,7 @@ _stock() {
             '(--expect)--expect[指定预览时的库版本（之后有改动就停止）]:版本: ' \
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
             ':名称: ' \
-            '*--set[填写字段（可重复）]:字段=值,…:_stock_2' \
+            '*--set[填写字段（可重复）]:字段=值,…:_stock_7' \
             '*--barcode[添加条码（可重复）]:条码: ' \
             '*--pack[设置包装换算（如 箱=305，已入库批次不变）]:包装=数量: '
           ;;
@@ -309,8 +340,8 @@ _stock() {
             '(-y --yes)--yes[跳过确认，直接执行]' \
             '(--expect)--expect[指定预览时的库版本（之后有改动就停止）]:版本: ' \
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
-            ':物品: ' \
-            '*--set[填写字段（可重复）]:字段=值,…:_stock_2' \
+            ':物品:_stock_8' \
+            '*--set[填写字段（可重复）]:字段=值,…:_stock_7' \
             '*--barcode[添加条码（可重复）]:条码: ' \
             '*--pack[设置包装换算（如 箱=305，已入库批次不变）]:包装=数量: ' \
             '(--version)--version[指定查看时的版本（已变化时停止）]:版本: '
@@ -323,7 +354,7 @@ _stock() {
             '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
             '(-y --yes)-y[跳过确认，直接执行]' \
             '(-y --yes)--yes[跳过确认，直接执行]' \
-            '*:编号: ' \
+            '*:编号:_stock_6' \
             '(--out)--out[保存为 .html（可打印多张）或 .png（单张）]:文件:_files'
           ;;
       esac
@@ -352,7 +383,7 @@ _stock() {
             '(--expect)--expect[指定预览时的库版本（之后有改动就停止）]:版本: ' \
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
             ':名称: ' \
-            '*--set[填写字段（可重复）]:字段=值,…:_stock_3'
+            '*--set[填写字段（可重复）]:字段=值,…:_stock_9'
           ;;
         edit)
           _arguments -s -S '(-h --help)-h[显示用法]' \
@@ -365,7 +396,7 @@ _stock() {
             '(--expect)--expect[指定预览时的库版本（之后有改动就停止）]:版本: ' \
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
             ':名称: ' \
-            '*--set[填写字段（可重复）]:字段=值,…:_stock_3' \
+            '*--set[填写字段（可重复）]:字段=值,…:_stock_9' \
             '(--version)--version[指定查看时的版本（已变化时停止）]:版本: '
           ;;
       esac
@@ -401,22 +432,22 @@ _stock() {
             '(--date)--date[指定业务日期（默认今天）]:日期: ' \
             '(--note)--note[填写备注或原因]:备注: ' \
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
-            '::物品: ' \
+            '::物品:_stock_8' \
             '::数量: ' \
-            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_4' \
-            '(--supplier)--supplier[指定供应商]:供应商: ' \
+            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_10' \
+            '(--supplier)--supplier[指定供应商]:供应商:_stock_5' \
             '(--price)--price[填写含税单价（单行时用，不写为未知）]:单价: ' \
-            '(--kind)--kind[指定采购方式（默认正式）]:方式:_stock_5' \
-            '(--buyer)--buyer[指定采购公司（默认取设置）]:公司: ' \
-            '(--payer)--payer[指定付款公司（默认同采购公司）]:公司: ' \
-            '(--owner)--owner[指定所有者公司（默认同采购公司）]:公司: ' \
+            '(--kind)--kind[指定采购方式（默认正式）]:方式:_stock_11' \
+            '(--buyer)--buyer[指定采购公司（默认取设置）]:公司:_stock_2' \
+            '(--payer)--payer[指定付款公司（默认同采购公司）]:公司:_stock_2' \
+            '(--owner)--owner[指定所有者公司（默认同采购公司）]:公司:_stock_2' \
             '(--plan)--plan[存为采购计划（确认后再下单）]' \
-            '*--fee[添加附加费（默认按金额分摊，如 运费=100\:数量）]:名称=金额\:方式:_stock_6' \
+            '*--fee[添加附加费（默认按金额分摊，如 运费=100\:数量）]:名称=金额\:方式:_stock_12' \
             '*--term[添加分期（如 定金=30%@2026-12-20，合计需等于应付）]:名称=金额@日期: ' \
             '(--due)--due[指定应付日（默认按供应商结算方式计算）]:日期: ' \
             '(--arrive)--arrive[指定预计到货日期]:日期: ' \
             '(--no-invoice)--no-invoice[标记为不需要发票]' \
-            '(--location)--location[指定收货位置（快速采购时用）]:位置: ' \
+            '(--location)--location[指定收货位置（快速采购时用）]:位置:_stock_3' \
             '(--serials)--serials[填写序列号（快速采购单行时用，分号隔开）]:序列号: ' \
             '(--paid)--paid[同时登记付款（快速采购时用，全额写 全部）]:金额: ' \
             '(--person)--person[填写垫付人（个人垫付时）]:姓名: '
@@ -433,10 +464,10 @@ _stock() {
             '(--date)--date[指定业务日期（默认今天）]:日期: ' \
             '(--note)--note[填写备注或原因]:备注: ' \
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
-            '::物品: ' \
+            '::物品:_stock_8' \
             '::数量: ' \
-            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_7' \
-            '(--project)--project[指定项目]:项目: '
+            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_13' \
+            '(--project)--project[指定项目]:项目:_stock_4'
           ;;
         plan)
           _arguments -s -S '(-h --help)-h[显示用法]' \
@@ -447,11 +478,11 @@ _stock() {
             '(-y --yes)-y[跳过确认，直接执行]' \
             '(-y --yes)--yes[跳过确认，直接执行]' \
             '(--expect)--expect[指定预览时的库版本（之后有改动就停止）]:版本: ' \
-            ':项目: ' \
+            ':项目:_stock_4' \
             '(--no-reserve)--no-reserve[只生成采购计划（不预留库存）]' \
             '(--until)--until[指定预留到期日]:日期: ' \
-            '(--buyer)--buyer[指定采购公司（默认取项目所属公司）]:公司: ' \
-            '(--owner)--owner[指定所有者公司（默认同采购公司）]:公司: '
+            '(--buyer)--buyer[指定采购公司（默认取项目所属公司）]:公司:_stock_2' \
+            '(--owner)--owner[指定所有者公司（默认同采购公司）]:公司:_stock_2'
           ;;
         order)
           _arguments -s -S '(-h --help)-h[显示用法]' \
@@ -463,7 +494,7 @@ _stock() {
             '(-y --yes)--yes[跳过确认，直接执行]' \
             '(--expect)--expect[指定预览时的库版本（之后有改动就停止）]:版本: ' \
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
-            ':采购单: ' \
+            ':采购单:_stock_14' \
             '(--version)--version[指定查看时的单据版本（已变化时停止）]:版本: '
           ;;
         price)
@@ -478,7 +509,7 @@ _stock() {
             '(--date)--date[指定业务日期（默认今天）]:日期: ' \
             '(--note)--note[填写备注或原因]:备注: ' \
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
-            ':采购单: ' \
+            ':采购单:_stock_14' \
             '(--row)--row[指定第几行（默认第 1 行）]:行号: ' \
             '(--price)--price[填写新的含税单价（如 600/箱）]:单价: ' \
             '(--tax)--tax[填写税率（如 13%）]:税率: '
@@ -495,9 +526,9 @@ _stock() {
             '(--date)--date[指定业务日期（默认今天）]:日期: ' \
             '(--note)--note[填写备注或原因]:备注: ' \
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
-            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_8' \
-            ':采购单: ' \
-            '(--mode)--mode[指定退货方式（默认退款）]:方式:_stock_9' \
+            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_15' \
+            ':采购单:_stock_14' \
+            '(--mode)--mode[指定退货方式（默认退款）]:方式:_stock_16' \
             '(--amount)--amount[指定退款金额（默认按单价计算，可部分退款）]:金额: ' \
             '(--short)--short[登记少收（没收到的不要了，只减少应付）]'
           ;;
@@ -513,7 +544,7 @@ _stock() {
             '(--date)--date[指定业务日期（默认今天）]:日期: ' \
             '(--note)--note[填写备注或原因]:备注: ' \
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
-            ':采购单: ' \
+            ':采购单:_stock_14' \
             '(--version)--version[指定查看时的单据版本（已变化时停止）]:版本: '
           ;;
       esac
@@ -555,10 +586,10 @@ _stock() {
             '(--date)--date[指定业务日期（默认今天）]:日期: ' \
             '(--note)--note[填写备注或原因]:备注: ' \
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
-            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_10' \
-            ':采购单: ' \
-            '(--location)--location[指定存放位置]:位置: ' \
-            '(--project)--project[登记为厂家直发并计入该项目]:项目: ' \
+            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_17' \
+            ':采购单:_stock_14' \
+            '(--location)--location[指定存放位置]:位置:_stock_3' \
+            '(--project)--project[登记为厂家直发并计入该项目]:项目:_stock_4' \
             '(--keeper)--keeper[指定保管人]:姓名: '
           ;;
         add)
@@ -573,12 +604,12 @@ _stock() {
             '(--date)--date[指定业务日期（默认今天）]:日期: ' \
             '(--note)--note[填写备注或原因]:备注: ' \
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
-            '::物品: ' \
+            '::物品:_stock_8' \
             '::数量: ' \
-            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_11' \
+            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_18' \
             '(--price)--price[填写含税单价（不写为未知）]:单价: ' \
-            '(--owner)--owner[指定所有者（写客户名称时为客户提供，不计采购支出）]:公司: ' \
-            '(--location)--location[指定存放位置]:位置: '
+            '(--owner)--owner[指定所有者（写客户名称时为客户提供，不计采购支出）]:公司:_stock_2' \
+            '(--location)--location[指定存放位置]:位置:_stock_3'
           ;;
         issue)
           _arguments -s -S '(-h --help)-h[显示用法]' \
@@ -592,15 +623,15 @@ _stock() {
             '(--date)--date[指定业务日期（默认今天）]:日期: ' \
             '(--note)--note[填写备注或原因]:备注: ' \
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
-            '::物品: ' \
+            '::物品:_stock_8' \
             '::数量: ' \
-            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_12' \
-            '(--project)--project[指定项目]:项目: ' \
-            '(--company)--company[指定使用公司（可与所有者不同）]:公司: ' \
+            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_19' \
+            '(--project)--project[指定项目]:项目:_stock_4' \
+            '(--company)--company[指定使用公司（可与所有者不同）]:公司:_stock_2' \
             '(--person)--person[指定领用人]:姓名: ' \
-            '(--owner)--owner[指定所有者公司]:公司: ' \
-            '(--location)--location[指定存放位置]:位置: ' \
-            '(--handoff)--handoff[填写交接记录编号（同一编号只入账一次）]:编号: ' \
+            '(--owner)--owner[指定所有者公司]:公司:_stock_2' \
+            '(--location)--location[指定存放位置]:位置:_stock_3' \
+            '(--handoff)--handoff[填写交接记录编号（同一编号只入账一次）]:编号:_stock_6' \
             '(--multi)--multi[允许用几段拼够长度（默认每段必须连续）]'
           ;;
         consume)
@@ -615,15 +646,15 @@ _stock() {
             '(--date)--date[指定业务日期（默认今天）]:日期: ' \
             '(--note)--note[填写备注或原因]:备注: ' \
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
-            '::物品: ' \
+            '::物品:_stock_8' \
             '::数量: ' \
-            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_12' \
-            '(--project)--project[指定项目]:项目: ' \
-            '(--company)--company[指定使用公司（可与所有者不同）]:公司: ' \
+            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_19' \
+            '(--project)--project[指定项目]:项目:_stock_4' \
+            '(--company)--company[指定使用公司（可与所有者不同）]:公司:_stock_2' \
             '(--person)--person[指定领用人]:姓名: ' \
-            '(--owner)--owner[指定所有者公司]:公司: ' \
-            '(--location)--location[指定存放位置]:位置: ' \
-            '(--handoff)--handoff[填写交接记录编号（同一编号只入账一次）]:编号: ' \
+            '(--owner)--owner[指定所有者公司]:公司:_stock_2' \
+            '(--location)--location[指定存放位置]:位置:_stock_3' \
+            '(--handoff)--handoff[填写交接记录编号（同一编号只入账一次）]:编号:_stock_6' \
             '(--multi)--multi[允许用几段拼够长度（默认每段必须连续）]'
           ;;
         return)
@@ -638,14 +669,14 @@ _stock() {
             '(--date)--date[指定业务日期（默认今天）]:日期: ' \
             '(--note)--note[填写备注或原因]:备注: ' \
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
-            '::物品: ' \
+            '::物品:_stock_8' \
             '::数量: ' \
-            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_13' \
+            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_20' \
             '(--from)--from[指定原领用单（不能超过未退数量）]:领用单: ' \
-            '(--location)--location[指定存放位置]:位置: ' \
+            '(--location)--location[指定存放位置]:位置:_stock_3' \
             '(--keeper)--keeper[指定保管人]:姓名: ' \
-            '(--handoff)--handoff[填写交接记录编号（同一编号只入账一次）]:编号: ' \
-            '(--state)--state[指定退回时的状态（默认良品）]:状态:_stock_14'
+            '(--handoff)--handoff[填写交接记录编号（同一编号只入账一次）]:编号:_stock_6' \
+            '(--state)--state[指定退回时的状态（默认良品）]:状态:_stock_21'
           ;;
         lend)
           _arguments -s -S '(-h --help)-h[显示用法]' \
@@ -659,14 +690,14 @@ _stock() {
             '(--date)--date[指定业务日期（默认今天）]:日期: ' \
             '(--note)--note[填写备注或原因]:备注: ' \
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
-            '::物品: ' \
+            '::物品:_stock_8' \
             '::数量: ' \
-            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_12' \
+            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_19' \
             '(--person)--person[指定借用人]:姓名: ' \
-            '(--company)--company[指定借用公司]:公司: ' \
-            '(--project)--project[指定项目（可借该项目专用的库存）]:项目: ' \
-            '(--owner)--owner[指定所有者公司]:公司: ' \
-            '(--location)--location[指定存放位置]:位置: ' \
+            '(--company)--company[指定借用公司]:公司:_stock_2' \
+            '(--project)--project[指定项目（可借该项目专用的库存）]:项目:_stock_4' \
+            '(--owner)--owner[指定所有者公司]:公司:_stock_2' \
+            '(--location)--location[指定存放位置]:位置:_stock_3' \
             '(--due)--due[指定应还日期]:日期: ' \
             '(--multi)--multi[允许用几段拼够长度（默认每段必须连续）]'
           ;;
@@ -682,12 +713,12 @@ _stock() {
             '(--date)--date[指定业务日期（默认今天）]:日期: ' \
             '(--note)--note[填写备注或原因]:备注: ' \
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
-            '::物品: ' \
+            '::物品:_stock_8' \
             '::数量: ' \
-            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_13' \
+            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_20' \
             '(--from)--from[指定原借出单]:借出单: ' \
-            '(--location)--location[指定存放位置]:位置: ' \
-            '(--state)--state[指定归还时的状态（默认良品）]:状态:_stock_14'
+            '(--location)--location[指定存放位置]:位置:_stock_3' \
+            '(--state)--state[指定归还时的状态（默认良品）]:状态:_stock_21'
           ;;
         transfer)
           _arguments -s -S '(-h --help)-h[显示用法]' \
@@ -701,14 +732,14 @@ _stock() {
             '(--date)--date[指定业务日期（默认今天）]:日期: ' \
             '(--note)--note[填写备注或原因]:备注: ' \
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
-            '::物品: ' \
+            '::物品:_stock_8' \
             '::数量: ' \
-            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_12' \
-            '(--to)--to[指定调入位置]:位置: ' \
-            '(--project)--project[指定项目（调到现场时必填）]:项目: ' \
+            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_19' \
+            '(--to)--to[指定调入位置]:位置:_stock_3' \
+            '(--project)--project[指定项目（调到现场时必填）]:项目:_stock_4' \
             '(--keeper)--keeper[指定保管人]:姓名: ' \
-            '(--owner)--owner[指定所有者公司]:公司: ' \
-            '(--location)--location[指定调出位置]:位置: ' \
+            '(--owner)--owner[指定所有者公司]:公司:_stock_2' \
+            '(--location)--location[指定调出位置]:位置:_stock_3' \
             '(--transit)--transit[先记为在途（到货后用 arrive 入位）]' \
             '(--arrive)--arrive[指定预计到货日期（配合 --transit）]:日期: ' \
             '(--multi)--multi[允许用几段拼够长度（默认每段必须连续）]'
@@ -739,12 +770,12 @@ _stock() {
             '(--date)--date[指定业务日期（默认今天）]:日期: ' \
             '(--note)--note[填写备注或原因]:备注: ' \
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
-            '::物品: ' \
+            '::物品:_stock_8' \
             '::数量: ' \
-            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_12' \
-            '(--result)--result[指定质检后的状态]:结果:_stock_15' \
-            '(--state)--state[指定质检前的状态（默认待检）]:状态:_stock_14' \
-            '(--location)--location[指定存放位置]:位置: '
+            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_19' \
+            '(--result)--result[指定质检后的状态]:结果:_stock_22' \
+            '(--state)--state[指定质检前的状态（默认待检）]:状态:_stock_21' \
+            '(--location)--location[指定存放位置]:位置:_stock_3'
           ;;
         scrap)
           _arguments -s -S '(-h --help)-h[显示用法]' \
@@ -758,12 +789,12 @@ _stock() {
             '(--date)--date[指定业务日期（默认今天）]:日期: ' \
             '(--note)--note[填写备注或原因]:备注: ' \
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
-            '::物品: ' \
+            '::物品:_stock_8' \
             '::数量: ' \
-            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_12' \
-            '(--state)--state[指定报废哪种状态的库存（默认良品）]:状态:_stock_14' \
-            '(--owner)--owner[指定所有者公司]:公司: ' \
-            '(--location)--location[指定存放位置]:位置: '
+            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_19' \
+            '(--state)--state[指定报废哪种状态的库存（默认良品）]:状态:_stock_21' \
+            '(--owner)--owner[指定所有者公司]:公司:_stock_2' \
+            '(--location)--location[指定存放位置]:位置:_stock_3'
           ;;
         count)
           _arguments -s -S '(-h --help)-h[显示用法]' \
@@ -779,8 +810,8 @@ _stock() {
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
             ':文件:_files' \
             '(--export)--export[导出盘点表（不改库存）]' \
-            '(--owner)--owner[指定所有者公司]:公司: ' \
-            '(--location)--location[指定存放位置]:位置: '
+            '(--owner)--owner[指定所有者公司]:公司:_stock_2' \
+            '(--location)--location[指定存放位置]:位置:_stock_3'
           ;;
         adjust)
           _arguments -s -S '(-h --help)-h[显示用法]' \
@@ -808,11 +839,11 @@ _stock() {
             '(--expect)--expect[指定预览时的库版本（之后有改动就停止）]:版本: ' \
             '(--date)--date[指定业务日期（默认今天）]:日期: ' \
             '(--note)--note[填写备注或原因]:备注: ' \
-            '::物品: ' \
+            '::物品:_stock_8' \
             '::数量: ' \
-            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_16' \
-            '(--project)--project[指定项目]:项目: ' \
-            '(--owner)--owner[指定所有者公司]:公司: ' \
+            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_23' \
+            '(--project)--project[指定项目]:项目:_stock_4' \
+            '(--owner)--owner[指定所有者公司]:公司:_stock_2' \
             '(--until)--until[指定预留到期日（到期提醒，不自动释放）]:日期: '
           ;;
         release)
@@ -827,7 +858,7 @@ _stock() {
             '(--date)--date[指定业务日期（默认今天）]:日期: ' \
             '(--note)--note[填写备注或原因]:备注: ' \
             '::预留单: ' \
-            '(--project)--project[指定项目]:项目: ' \
+            '(--project)--project[指定项目]:项目:_stock_4' \
             '(--expired)--expired[释放全部已到期的预留]'
           ;;
       esac
@@ -862,11 +893,11 @@ _stock() {
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
             ':金额: ' \
             '*--order[分配到采购单（可重复，不写金额时按顺序付清）]:采购单\[=金额\]: ' \
-            '(--supplier)--supplier[指定供应商（预付款未写采购单时必填）]:供应商: ' \
-            '(--company)--company[指定付款公司（与采购单不同时为代付）]:公司: ' \
+            '(--supplier)--supplier[指定供应商（预付款未写采购单时必填）]:供应商:_stock_5' \
+            '(--company)--company[指定付款公司（与采购单不同时为代付）]:公司:_stock_2' \
             '(--person)--person[填写垫付人（个人垫付时）]:姓名: ' \
-            '(--kind)--kind[指定付款类型（默认有采购单为现款，没有为预付款）]:类型:_stock_17' \
-            '(--method)--method[指定付款方式]:方式:_stock_18' \
+            '(--kind)--kind[指定付款类型（默认有采购单为现款，没有为预付款）]:类型:_stock_24' \
+            '(--method)--method[指定付款方式]:方式:_stock_25' \
             '(--ref)--ref[填写付款流水号（用于防重）]:流水号: ' \
             '(--repeat-ok)--repeat-ok[确认同日同额的是另一笔付款]'
           ;;
@@ -899,7 +930,7 @@ _stock() {
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
             ':付款单: ' \
             ':金额: ' \
-            '(--order)--order[指定多付的采购单（默认退预付款余额）]:采购单: ' \
+            '(--order)--order[指定多付的采购单（默认退预付款余额）]:采购单:_stock_14' \
             '(--ref)--ref[填写退款流水号（用于防重）]:流水号: '
           ;;
         invoice)
@@ -918,8 +949,8 @@ _stock() {
             ':金额: ' \
             '*--order[关联采购单（可重复，不写金额时按顺序分配）]:采购单\[=金额\]: ' \
             '(--tax)--tax[填写税额]:税额: ' \
-            '(--supplier)--supplier[指定供应商]:供应商: ' \
-            '(--company)--company[指定发票抬头公司（默认采购公司）]:公司: '
+            '(--supplier)--supplier[指定供应商]:供应商:_stock_5' \
+            '(--company)--company[指定发票抬头公司（默认采购公司）]:公司:_stock_2'
           ;;
         match)
           _arguments -s -S '(-h --help)-h[显示用法]' \
@@ -946,7 +977,7 @@ _stock() {
             '(--note)--note[填写备注或原因]:备注: ' \
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
             '*:付款单: ' \
-            '(--ref)--ref[填写 reimb 的报销月份、票号或编号]:编号: '
+            '(--ref)--ref[填写 reimb 的报销月份、票号或编号]:编号:_stock_6'
           ;;
       esac
       ;;
@@ -978,16 +1009,16 @@ _stock() {
             '(--date)--date[指定业务日期（默认今天）]:日期: ' \
             '(--note)--note[填写备注或原因]:备注: ' \
             '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
-            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_19' \
-            '(--supplier)--supplier[指定供应商]:供应商: ' \
+            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_26' \
+            '(--supplier)--supplier[指定供应商]:供应商:_stock_5' \
             '(--until)--until[指定报价有效期]:日期: '
           ;;
         compare)
           _arguments -s -S '(-h --help)-h[显示用法]' \
             '(-h --help)--help[显示用法]' \
             '(--json)--json[输出 JSON]' \
-            ':物品: ' \
-            '(--basis)--basis[指定比较口径（默认含税）]:口径:_stock_20'
+            ':物品:_stock_8' \
+            '(--basis)--basis[指定比较口径（默认含税）]:口径:_stock_27'
           ;;
         calc)
           _arguments -s -S '(-h --help)-h[显示用法]' \
@@ -995,14 +1026,14 @@ _stock() {
             '(--json)--json[输出 JSON]' \
             '(-n --dry-run)-n[仅预览改动，不执行]' \
             '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
-            '::物品: ' \
+            '::物品:_stock_8' \
             '::数量: ' \
-            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_21' \
-            '(--project)--project[按项目的物料需求测算]:项目: ' \
-            '(--source)--source[指定成本来源（默认最近价）]:来源:_stock_22' \
+            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_28' \
+            '(--project)--project[按项目的物料需求测算]:项目:_stock_4' \
+            '(--source)--source[指定成本来源（默认最近价）]:来源:_stock_29' \
             '(--factor)--factor[指定报价系数（默认 1.15）]:系数: ' \
-            '(--install)--install[指定安装费算法（默认不计）]:方式:_stock_23' \
-            '(--rounding)--rounding[指定报价取整方式（默认分）]:取整:_stock_24' \
+            '(--install)--install[指定安装费算法（默认不计）]:方式:_stock_30' \
+            '(--rounding)--rounding[指定报价取整方式（默认分）]:取整:_stock_31' \
             '(--doc)--doc[导出 doc 底价单数据（.json，金额不一致时不导出）]:文件:_files'
           ;;
         batch)
@@ -1049,9 +1080,9 @@ _stock() {
             '(-y --yes)--yes[跳过确认，直接执行]' \
             '(--expect)--expect[指定预览时的库版本（之后有改动就停止）]:版本: ' \
             '*:文件:_files' \
-            '(--kind)--kind[指定单据种类（默认按内容判断）]:种类:_stock_25' \
-            '(--order)--order[关联采购单]:采购单: ' \
-            '(--model)--model[指定识别渠道（默认 local）]:渠道:_stock_26' \
+            '(--kind)--kind[指定单据种类（默认按内容判断）]:种类:_stock_32' \
+            '(--order)--order[关联采购单]:采购单:_stock_14' \
+            '(--model)--model[指定识别渠道（默认 local）]:渠道:_stock_33' \
             '(--allow-send)--allow-send[确认将原件发送给所选模型（-y 不代替此确认）]'
           ;;
         confirm)
@@ -1063,13 +1094,13 @@ _stock() {
             '(-y --yes)-y[跳过确认，直接执行]' \
             '(-y --yes)--yes[跳过确认，直接执行]' \
             '(--expect)--expect[指定预览时的库版本（之后有改动就停止）]:版本: ' \
-            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_27' \
+            '*--line[添加一行明细（可重复）]:字段=值,…:_stock_34' \
             ':识别单: ' \
-            '(--order)--order[关联采购单]:采购单: ' \
-            '*--set[更正识别出的内容（可重复）]:字段=值,…:_stock_28' \
-            '(--kind)--kind[更正单据种类]:种类:_stock_25' \
-            '(--location)--location[指定存放位置]:位置: ' \
-            '(--company)--company[指定公司]:公司: '
+            '(--order)--order[关联采购单]:采购单:_stock_14' \
+            '*--set[更正识别出的内容（可重复）]:字段=值,…:_stock_35' \
+            '(--kind)--kind[更正单据种类]:种类:_stock_32' \
+            '(--location)--location[指定存放位置]:位置:_stock_3' \
+            '(--company)--company[指定公司]:公司:_stock_2'
           ;;
         ignore)
           _arguments -s -S '(-h --help)-h[显示用法]' \
@@ -1098,14 +1129,14 @@ _stock() {
         '(--json)--json[输出 JSON]' \
         '(-n --dry-run)-n[仅预览改动，不执行]' \
         '(-n --dry-run)--dry-run[仅预览改动，不执行]' \
-        '::报表:_stock_29' \
-        '(--owner)--owner[指定所有者公司]:公司: ' \
-        '(--location)--location[指定存放位置]:位置: ' \
-        '(--project)--project[指定项目]:项目: ' \
-        '(--supplier)--supplier[指定供应商]:供应商: ' \
+        '::报表:_stock_36' \
+        '(--owner)--owner[指定所有者公司]:公司:_stock_2' \
+        '(--location)--location[指定存放位置]:位置:_stock_3' \
+        '(--project)--project[指定项目]:项目:_stock_4' \
+        '(--supplier)--supplier[指定供应商]:供应商:_stock_5' \
         '(--since)--since[指定起始日期]:日期: ' \
         '(--until)--until[指定截止日期]:日期: ' \
-        '(--item)--item[指定物品]:物品: ' \
+        '(--item)--item[指定物品]:物品:_stock_8' \
         '(--days)--days[指定天数（呆滞默认 180，质保默认 30）]:天数: ' \
         '(--export)--export[导出为 Excel 或 CSV（不覆盖已有文件）]:文件:_files'
       ;;
@@ -1121,15 +1152,15 @@ _stock() {
         '(--date)--date[指定业务日期（默认今天）]:日期: ' \
         '(--note)--note[填写备注或原因]:备注: ' \
         '*--attach[关联原始资料（仅记录路径，不移动文件）]:文件:_files' \
-        ':种类:_stock_30' \
+        ':种类:_stock_37' \
         ':文件:_files' \
         '(--template)--template[生成空白模板到该文件（不导入）]' \
         '(--sheet)--sheet[指定工作表（默认第一张）]:工作表: ' \
         '*--map[指定列名对应的字段（可重复）]:列名=字段: ' \
-        '(--owner)--owner[指定所有者公司]:公司: ' \
-        '(--location)--location[指定存放位置]:位置: ' \
-        '(--project)--project[指定项目]:项目: ' \
-        '(--company)--company[指定采购公司]:公司: '
+        '(--owner)--owner[指定所有者公司]:公司:_stock_2' \
+        '(--location)--location[指定存放位置]:位置:_stock_3' \
+        '(--project)--project[指定项目]:项目:_stock_4' \
+        '(--company)--company[指定采购公司]:公司:_stock_2'
       ;;
     config)
       if (( CURRENT == 2 )); then
@@ -1164,7 +1195,7 @@ _stock() {
             '(-y --yes)-y[跳过确认，直接执行]' \
             '(-y --yes)--yes[跳过确认，直接执行]' \
             '(--expect)--expect[指定预览时的库版本（之后有改动就停止）]:版本: ' \
-            ':设置项:_stock_31' \
+            ':设置项:_stock_38' \
             ':值: '
           ;;
         company)
@@ -1177,7 +1208,7 @@ _stock() {
             '(-y --yes)--yes[跳过确认，直接执行]' \
             '(--expect)--expect[指定预览时的库版本（之后有改动就停止）]:版本: ' \
             ':名称: ' \
-            '*--set[填写字段（可重复）]:字段=值,…:_stock_32' \
+            '*--set[填写字段（可重复）]:字段=值,…:_stock_39' \
             '(--version)--version[指定查看时的版本（已变化时停止）]:版本: '
           ;;
         location)
@@ -1190,7 +1221,7 @@ _stock() {
             '(-y --yes)--yes[跳过确认，直接执行]' \
             '(--expect)--expect[指定预览时的库版本（之后有改动就停止）]:版本: ' \
             ':名称: ' \
-            '*--set[填写字段（可重复）]:字段=值,…:_stock_33' \
+            '*--set[填写字段（可重复）]:字段=值,…:_stock_40' \
             '(--version)--version[指定查看时的版本（已变化时停止）]:版本: '
           ;;
         project)
@@ -1203,7 +1234,7 @@ _stock() {
             '(-y --yes)--yes[跳过确认，直接执行]' \
             '(--expect)--expect[指定预览时的库版本（之后有改动就停止）]:版本: ' \
             ':名称: ' \
-            '*--set[填写字段（可重复）]:字段=值,…:_stock_34' \
+            '*--set[填写字段（可重复）]:字段=值,…:_stock_41' \
             '(--version)--version[指定查看时的版本（已变化时停止）]:版本: '
           ;;
         backup)
@@ -1232,7 +1263,7 @@ _stock() {
       _arguments -s -S '(-h --help)-h[显示用法]' \
         '(-h --help)--help[显示用法]' \
         '(--json)--json[输出 JSON]' \
-        '(--kind)--kind[仅列出该类型的单据]:类型:_stock_35' \
+        '(--kind)--kind[仅列出该类型的单据]:类型:_stock_42' \
         '(--since)--since[指定起始日期]:日期: ' \
         '(--until)--until[指定截止日期]:日期: ' \
         '(--limit)--limit[指定条数（默认 30）]:条数: '
@@ -1246,8 +1277,24 @@ _stock() {
         '(-y --yes)-y[跳过确认，直接执行]' \
         '(-y --yes)--yes[跳过确认，直接执行]' \
         '(--expect)--expect[指定预览时的库版本（之后有改动就停止）]:版本: ' \
-        ':单号: ' \
+        ':单号:_stock_43' \
         '(--note)--note[填写冲销原因]:原因: '
+      ;;
+    help)
+      _arguments -s -S '(-h --help)-h[显示用法]' \
+        '(-h --help)--help[显示用法]' \
+        '(--json)--json[输出 JSON]' \
+        '*:任务:_stock_44'
+      ;;
+    capabilities)
+      _arguments -s -S '(-h --help)-h[显示用法]' \
+        '(-h --help)--help[显示用法]' \
+        '(--json)--json[输出 JSON]'
+      ;;
+    doctor)
+      _arguments -s -S '(-h --help)-h[显示用法]' \
+        '(-h --help)--help[显示用法]' \
+        '(--json)--json[输出 JSON]'
       ;;
   esac
 }

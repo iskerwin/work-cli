@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from . import usage
 import io
 import json
 import os
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unicodedata
+from collections import Counter
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
@@ -223,28 +225,137 @@ def _ledger(a, cfg: Config, rows: list[index.Row]) -> int:
     return finish(a, plan)
 
 
-def cmd_show(a, cfg: Config) -> int:
-    p = get(cfg, a.project)
-    issues = p.issues()
-    if a.json:
-        dump({"文件夹": str(p.folder), "数据": json.loads(json.dumps(p.meta, ensure_ascii=False, default=str)),
-              "资料": [vars(m) for m in p.materials()], "进度": p.schedule(), "待处理": [vars(i) for i in issues]})
-        return 0
-    print(details(p, issues))
+def candidates(cfg: Config, command: str) -> list[tuple[str, str]]:
+    """仅列目录和概览入口。重名判断覆盖全部公司，保证选中的值能由 locate 唯一定位。"""
+    folders = model.folders(cfg)
+    counts = Counter(naming.nfc(p.name) for p in folders)
+    rows = []
+    for p in folders:
+        company = p.parent.parent.name
+        if not (p.name + company).isprintable():
+            continue
+        if command in ("edit", "add", "progress", "config"):
+            try:
+                if not overview.load(p)[0].managed:
+                    continue
+            except (OSError, ProjectError):
+                continue
+        value = f"{company}/{p.name}" if counts[naming.nfc(p.name)] > 1 or p.name.startswith("-") else p.name
+        rows.append((value, f"{p.name}  ·  {company}"))
+    return rows
+
+
+def complete(kind: str, command: str, root: str = "") -> int:
+    cfg = config.load(root or None)
+    if kind == "company":
+        for p in model.companies(cfg):
+            if p.name.isprintable():
+                print(p.name)
+    else:
+        for value, label in candidates(cfg, command):
+            print(value, label, sep="\t")
     return 0
 
 
-def details(p: Project, issues: list[model.Issue]) -> str:
-    out = [p.name, f"  {p.folder}", ""]
-    out += [f"  {pad(k, 12)}{'、'.join(map(str, v)) if isinstance(v, list) else v}" for k in model.FIELDS if (v := p.get(k)) not in (None, "", [])]
-    if p.get("管理模式") == "标准":
-        ms = p.materials()
-        out += ["", f"资料  {sum(m.state == '已具备' for m in ms)}/{sum(m.state != '不适用' for m in ms)} 已具备"]
-        out += [f"  {pad(m.state, 10)}{pad(m.phase, 10)}{pad(m.need, 6)}{m.name}" for m in ms]
-    if rows := p.schedule():
-        out += ["", "进度"] + [f"  {'✓' if r['完成'] else '·'} {r['名称']}  计划 {r['计划'] or '-'}  完成 {r['完成'] or '-'}" for r in rows]
+def cmd_show(a, cfg: Config) -> int:
+    if not a.project:
+        raise ProjectError("缺少：项目，请在 project show 后按 Tab 选择，或用 project list 查找")
+    if not a.json:
+        print(show_folder(cfg, locate(cfg, a.project)))
+        return 0
+    p = get(cfg, a.project)
+    issues = p.issues()
+    dump({"文件夹": str(p.folder), "数据": json.loads(json.dumps(p.meta, ensure_ascii=False, default=str)),
+          "资料": [vars(m) for m in p.materials()], "进度": p.schedule(), "待处理": [vars(i) for i in issues]})
+    return 0
+
+
+def show_folder(cfg: Config, path: Path, *, preview: bool = False) -> str:
+    has_overview = (path / overview.NAME).is_file()
+    p = model.load(path, cfg) if has_overview else None
+    if p is not None and p.ov.managed:
+        if not preview:
+            index.used(path)
+        return details(p, p.issues(), preview=preview)
+    files = p.files if p else model.files_in(path, cfg)[0]
+    reason = "旧版概览" if has_overview else "没有项目概览"
+    lines = [f"{path.name}  未接管（{reason}）", path.parent.parent.name,
+             "", f"文件清单  {len(files)} 个文件", *("  " + f for f in (files[:40] if preview else files))]
+    if preview and len(files) > 40:
+        lines.append(f"  还有 {len(files) - 40} 个文件")
+    lines.extend(["", "尚未核对资料是否齐全。查看接管选项请用 project adopt -h"])
+    if not preview:
+        lines.extend(["", str(path)])
+    return "\n".join(lines)
+
+
+def details(p: Project, issues: list[model.Issue], *, preview: bool = False) -> str:
+    """命令行和 fzf 共用一份详情。缺件只列一次，按需资料不计入必备缺口。"""
+    color = "NO_COLOR" not in os.environ and (sys.stdout.isatty() or os.getenv("UI_COLOR") == "always")
+
+    def ink(text: str, style: str) -> str:
+        return f"\033[{style}m{text}\033[0m" if color else text
+
+    def section(title: str, style: str = "1;36") -> None:
+        out.extend(["", ink(title, style)])
+
+    title = p.get("项目名称") or p.name
+    status = p.status or p.get("管理模式") or model.UNSET
+    if any(i.kind == "待确认" and i.text.startswith("状态是推测的") for i in issues):
+        status += "（推测）"
+    out = [ink(str(title), "1") + "  " + ink(status, "1;36")]
+    out.append(" · ".join(str(v) for v in (p.get("城市"), p.get("所属公司") or p.company, p.get("项目类别")) if v))
+    if last := p.get("最近跟进"):
+        out.append(f"最近跟进  {last}")
+
+    ms = p.materials() if p.get("管理模式") == "标准" else []
+    missing = {i.text for i in issues if i.kind == "缺失"}
     if issues:
-        out += ["", f"待处理 {len(issues)}"] + [f"  {pad(i.kind, 12)}{i.text}" for i in issues]
+        required = sum(m.need == "必备" and f"{m.phase}：{m.name}" in missing for m in ms)
+        section(f"待处理 {len(issues)}" + (f"  ·  缺 {required} 份必备资料" if required else ""), "1;33")
+        for issue in issues:
+            if issue.kind != "缺失":
+                out.append(f"  {ink(issue.kind, '33')}  {issue.text}")
+        for phase in config.PHASES:
+            names = [m.name for m in ms if m.phase == phase and f"{phase}：{m.name}" in missing]
+            if names:
+                out.append(f"  {ink('缺失', '31')}  {phase} · {'、'.join(names)}")
+    else:
+        section("暂无待处理事项", "32")
+
+    if ms:
+        due = [m for m in ms if m.need == "必备" and m.state in ("已具备", "待补充")]
+        ready = sum(m.state == "已具备" for m in due)
+        total = sum(m.state != "不适用" for m in ms)
+        have = sum(m.state == "已具备" for m in ms)
+        section(f"资料  {have}/{total} 已具备" + (f"  ·  当前必备 {ready}/{len(due)}" if due else ""))
+        groups = {}
+        for m in ms:
+            if m.lacking and f"{m.phase}：{m.name}" in missing:
+                continue
+            group = m.need if m.state == "待补充" and not m.lacking else m.state
+            suffix = f"（{m.need}）" if m.state == "已具备" and m.need != "必备" else ""
+            groups.setdefault(group, []).append(m.name + suffix)
+        for label in ("已具备", "待补充", "按需", "可选", "未到阶段", "不适用"):
+            if label in groups:
+                out.append("  " + ink(pad(label, 10), "32" if label == "已具备" else "90") + "、".join(groups[label]))
+        if not groups:
+            out.append("  缺少的资料见上方待处理")
+    if rows := p.schedule():
+        section(f"进度  {sum(bool(r['完成']) for r in rows)}/{len(rows)} 已完成")
+        for r in rows:
+            when = f"完成 {r['完成']}" if r["完成"] else "未完成"
+            out.append(f"  {'✓' if r['完成'] else '·'} {r['名称']}  计划 {r['计划'] or '-'}  {when}")
+    shown = {"项目名称", "城市", "所属公司", "项目类别", "状态", "最近跟进"}
+    fields = [[k, "、".join(map(str, v)) if isinstance(v, list) else str(v)] for k in model.FIELDS
+              if k not in shown and (v := p.get(k)) not in (None, "", [])]
+    if fields:
+        section("基本信息")
+        out.extend("  " + line for line in table(fields).splitlines())
+    if not preview:
+        cloud = Path.home() / "Library/Mobile Documents/com~apple~CloudDocs"
+        where = f"iCloud/{p.folder.relative_to(cloud)}" if p.folder.is_relative_to(cloud) else str(p.folder)
+        out.extend(["", ink(where, "90")])
     return "\n".join(out)
 
 
@@ -682,6 +793,10 @@ ARG_ERRORS = [(r"^argument ([^:]+): ", r"\1："), (r"invalid choice: (.+?) \(cho
               (r"the following arguments are required: ", "缺少："), (r"ambiguous option: (\S+) could match (.*)", r"\1 不明确，可能是 \2")]
 
 
+COMMANDS.update(usage.COMMANDS)
+GROUPS.append(("使用说明", list(usage.COMMANDS)))
+
+
 class Parser(argparse.ArgumentParser):
     """-h 的末尾逐个说明固定取值。"""
 
@@ -717,9 +832,9 @@ def parser() -> Parser:
     write = argparse.ArgumentParser(add_help=False)
     write.add_argument("-y", "--yes", action="store_true", help="跳过确认，直接执行")
     write.add_argument("-n", "--dry-run", action="store_true", help="仅预览改动，不执行")
-    groups = "\n\n".join(f"{g}\n" + "\n".join(f"  project {pad(n, 10)}{COMMANDS[n]}" for n in names) for g, names in GROUPS)
+    groups = "\n\n".join(f"{g}\n" + "\n".join(f"  project {pad(n, 14)}{COMMANDS[n]}" for n in names) for g, names in GROUPS)
     top = Parser(prog="project", parents=[common], usage="project [<命令>] [-h] [--root 目录] [--json]",
-                 description=f"project：管理客户项目的资料、进度和状态\n\n  project           打开选择界面（非交互时显示现状和下一步）\n\n{groups}",
+                 description=f"project：管理客户项目的资料、进度和状态\n\n  project           显示现状、下一步和常用任务\n\n{groups}",
                  epilog=describe.shown("") + "\n\n会改文件的命令先列出预览，确认后执行；-n 仅预览，-y 跳过确认（检查照做）。\n"
                         "退出码：0 完成或仅预览，1 有待处理事项或冲突，2 出错，3 没有执行（没有确认，或非交互时缺 -y），130 中断。\n"
                         "open --tool 返回外部命令自己的退出码，它的 -n、-y 写在 -- 后面。\n\n"
@@ -746,7 +861,7 @@ def parser() -> Parser:
     c.add_argument("--export", nargs="?", const="", metavar="文件", help="导出汇总 Excel（默认存到导出目录，不覆盖已有文件）")
     c.add_argument("--ledger", metavar="台账", help="比较公司台账的项目表并写成新版（不改原文件）")
     c.add_argument("--overwrite", action="store_true", help="用项目里的值替换台账中已有的不同内容（默认保留台账的）")
-    project(cmd("show"))
+    cmd("show").add_argument("project", nargs="?", metavar="项目", help="项目名或关键词（按 Tab 选择）")
     c = cmd("new", write)
     c.add_argument("name", nargs="?", metavar="城市_项目名", help="项目文件夹名（如 广州_滨江大楼）")
     c.add_argument("--company", metavar="公司", help="指定所属公司（根目录下已有的文件夹名）")
@@ -824,12 +939,15 @@ def parser() -> Parser:
     c.add_argument("--steps", action="store_true", help="列出每一步改动")
     c = cmd("undo", write)
     c.add_argument("id", metavar="编号", nargs="?", help="历史编号（默认最近一次）")
+    usage.register(sub, [common])
     return top
 
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     try:
+        if argv[:1] == ["_complete"] and len(argv) in (3, 4):
+            return complete(*argv[1:])
         if argv[:1] == ["_tui"]:
             from . import tui
 
@@ -847,16 +965,16 @@ def main(argv: list[str] | None = None) -> int:
         for key, value in (("root", None), ("json", False), ("yes", False), ("dry_run", False)):
             if not hasattr(a, key):
                 setattr(a, key, value)
+        if a.command in usage.COMMANDS:
+            return usage.render(a, describe.commands(parser()))
         a.cfg = config.load(a.root)
         index.preview = a.dry_run
         if a.command is None:
             now = home.status(a.cfg)
-            if a.json or not tty() or not now["已配置"]:
-                dump(now) if a.json else print(home.text(now))
-                return 0
-            from . import tui
-
-            return tui.run(a.cfg)
+            if not a.json and tty():
+                print(usage.overview(), end="\n\n")
+            dump(now) if a.json else print(home.text(now))
+            return 0
         journal.scope(a.cfg.root)
         return a.run(a, a.cfg)
     except (ProjectError, YAMLError, OSError) as e:

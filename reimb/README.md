@@ -10,6 +10,15 @@ uv run pytest       # 全部用模拟数据和临时目录
 
 ## 命令
 
+先运行 `reimb help 配票` 查看步骤，`reimb doctor` 检查设置和模板。收票、导入、凑定额、打包各步先用 `-n` 预览，确定后换成 `-y`。这两个选项均跳过选票问答，遇到同额票保留待配行。
+
+1. `reimb collect 发票/ -n` 核对收票范围。执行后再用 `reimb import 202611.xlsx -n` 查看报销表的行号与候选。
+2. 导入后运行 `reimb list` 和 `reimb show 202611`。在月份及 `reimb sort 202611 --pick ` 后按 Tab。核对票号后，用 `reimb sort 202611 --pick 202611:2=票号 -n` 指定第 2 行，检查剩余发票如何凑定额。
+3. `reimb check 202611` 通过后用 `reimb pack 202611 -n` 查看打包范围。打包、已交财务和归档是三个独立动作。用 `reimb history` 查近期操作。
+4. `reimb template -o 样板.xlsx` 另存当前模板，含公司模板中的已有内容。仅在确定要替换时将编辑版放进报销主目录并命名为 报销模板.xlsx，再用 `reimb doctor` 检查。
+
+脚本用 `reimb capabilities --json` 查参数，`reimb show 202611 --json` 查待配行。写入结果要检查「已执行」，预览不会改配票记录。
+
 | 命令 | 做什么 |
 |---|---|
 | `reimb collect [目录]` | 收票、验票、查重，放进 `待分配/` |

@@ -87,7 +87,7 @@ def run(cfg: Config) -> int:
 def rows(cfg: Config, view: str) -> list[tuple[str, str]]:
     """(键, 一行文字)。键是 t:模板名 或 a:档案 ID。"""
     if view == "模板":
-        return [(f"t:{t.name}", f"{cli.pad(t.name, 22)}{t.group}") for t in library.load() if t.builtin]
+        return [(f"t:{t.name}", f"{cli.pad(t.name, 22)}{cli.group_label(t.group)}") for t in library.load() if t.builtin]
     if view == "待处理":
         return [(f"a:{a['id']}", f"{_line(a)}  {why}") for a, why in archive.reminders(cfg)]
     kinds = {"报价": ("报价",), "合同": ("合同", "协议")}.get(view)

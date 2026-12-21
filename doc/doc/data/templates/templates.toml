@@ -256,6 +256,7 @@ name = "会议纪要"
 docs = ["周报与会议纪要"]
 word = "会议纪要"
 builtin = "templates/行政/会议纪要.docx"
+example = "examples/会议纪要.json"
 fill = ["会议时间、地点、主持人、记录人、参会人员", "议题、决定事项", "待办：事项、负责人、完成时间"]
 basis = "公司约定"
 

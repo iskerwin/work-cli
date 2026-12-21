@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from . import usage
 import json
 import re
 from pathlib import Path
@@ -47,6 +48,9 @@ ABOUT = {
 }
 
 
+ABOUT.update({key: ("read", False, examples) for key, examples in usage.EXAMPLES.items()})
+
+
 def shown(name: str) -> str:
     """-h 里的示例一节。"""
     return "示例\n" + "\n".join(f"  {x}" for x in ABOUT[name][2])
@@ -54,8 +58,8 @@ def shown(name: str) -> str:
 
 def tasks() -> list[dict]:
     source = "~/" + str(Path(__file__).relative_to(Path.home())) if Path(__file__).is_relative_to(Path.home()) else __file__
-    return [{"group": "项目", "task": t, "how": "run", "run": run, "keywords": k, **({"then": then} if then else {}), "source": f"{source}:10"}
-            for t, run, k, then in TASKS]
+    return [{"group": "项目", "task": t, "how": "run", "run": run, "keywords": k, **({"then": then} if then else {}), "source": f"{source}:{n}"}
+            for n, (t, run, k, then) in enumerate(TASKS, 11)]
 
 
 def commands(top: argparse.ArgumentParser) -> dict:
@@ -107,6 +111,12 @@ def completion(top: argparse.ArgumentParser) -> str:
         return "((" + " ".join(f"{k}\\:{q(v)}" for k, v in table.items()) + "))"
 
     def values(command: str, x: argparse.Action) -> str:
+        if x.dest == "topic":
+            return offer(usage.TOPICS)
+        if x.metavar == "项目":
+            return "_project_names"
+        if x.dest == "company":
+            return "_project_companies"
         special = {("config", "set"): "_project_keys", ("progress", "args"): "_project_item", ("progress", "map"): "_project_map"}
         if f := special.get((command, x.dest)) or {"set": "_project_fields", "material": "_project_setting", "resolve": "_project_side",
                                                    "add_material": "_project_need", "systems": "_project_systems"}.get(x.dest):
@@ -114,8 +124,48 @@ def completion(top: argparse.ArgumentParser) -> str:
         table = getattr(x, "words", None) or next(iter(getattr(x, "notes", {}).values()), None)
         return offer(table) if table else "_files" if x.metavar in ("文件", "台账", "目录") else " "
 
+    dynamic = r"""# 只列出项目目录，不刷新索引。显示公司名，插入可唯一定位的参数。
+_project_names() {
+  local row
+  local -a rows values labels
+  rows=( ${(f)"$(command project _complete project "$cmd" "$project_root" 2>/dev/null)"} )
+  for row in "$rows[@]"; do
+    [[ $row == *$'\t'* ]] || continue
+    values+=( "${row%%$'\t'*}" )
+    labels+=( "${row#*$'\t'}" )
+  done
+  (( $#values )) || { _message '没有可选项目，请检查根目录和项目接管状态'; return 1; }
+  compadd -J projects -X 项目 -l -d labels -a values
+}
+
+_project_companies() {
+  local -a companies
+  companies=( ${(f)"$(command project _complete company "$cmd" "$project_root" 2>/dev/null)"} )
+  compadd -J companies -X 公司 -a companies
+}
+"""
+    root = r"""  local project_root="" token
+  local -i i
+  for (( i=2; i < CURRENT; i++ )); do
+    token=${(Q)words[i]}
+    [[ $token == -- ]] && break
+    if [[ $token == --root ]]; then
+      (( i++ ))
+      project_root=${(Q)words[i]}
+    elif [[ $token == --root=* ]]; then
+      project_root=${token#--root=}
+    fi
+  done
+  while (( CURRENT > 2 )); do
+    case $words[2] in
+      --root) (( CURRENT > 3 )) || { _files -/; return; }
+              words[2,3]=(); (( CURRENT-=2 )) ;;
+      --root=*|--json) words[2]=(); (( CURRENT-- )) ;;
+      *) break ;;
+    esac
+  done"""
     out = ["#compdef project", "# 由 project --print-completion 生成，不要手改；改了命令后重新生成（tests 会核对）", "",
-           "# 字段=值：先补字段，等号后面补该字段的固定词", "_project_fields() {", words("fields", cli.FIELD)]
+           dynamic, "# 字段=值：先补字段，等号后面补该字段的固定词", "_project_fields() {", words("fields", cli.FIELD)]
     for n, (field, table) in enumerate(cli.VALUES.items()):
         out += [words("found", table), f"  if compset -P {q(field + '=')}; then"]
         out += ["    compset -P '*[,，、]'"] if field == "子系统" else []
@@ -135,7 +185,7 @@ def completion(top: argparse.ArgumentParser) -> str:
             "  case ${words[(r)(show|mode|set|remove|export|import|link)]-} in", "    mode) _describe -t modes 模式 modes ;;",
             "    set) if [[ $words[CURRENT-1] == set ]]; then _message '编号或名称'", "         elif compset -P '*='; then _message 值",
             "         else _describe -t fields 字段 items -S '='; fi ;;", "    import) _files -g '*.xls[xm](-.)' ;;", "    *) _message 内容 ;;", "  esac", "}", "",
-            "_project() {", "  if (( CURRENT == 2 )); then", "    local ret=1", *grouped(cli.GROUPS, {c.dest: c.help for c in sub._choices_actions}, q),
+            "_project() {", root, "  if (( CURRENT == 2 )); then", "    local ret=1", *grouped(cli.GROUPS, {c.dest: c.help for c in sub._choices_actions}, q),
             "    [[ $PREFIX == -* ]] && _arguments " + " ".join(q(f"{o}[{esc(x.help)}]" + ("" if x.nargs == 0 else f":{x.metavar}:_files -/"))
                                                                for x in top._actions for o in x.option_strings) + " && ret=0",
             "    return ret", "  fi", "  local cmd=$words[2]", "  shift words; (( CURRENT-- ))", "  case $cmd in"]

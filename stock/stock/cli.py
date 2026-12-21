@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from . import usage
 import json
 import sys
 from pathlib import Path
@@ -42,6 +43,10 @@ ACTION_GROUPS = {  # Tab 里二级动作的分组；没列出的只有一种用�
 }
 
 
+COMMANDS.update(usage.COMMANDS)
+GROUPS["使用说明"] = tuple(usage.COMMANDS)
+
+
 class Parser(argparse.ArgumentParser):
     def format_help(self) -> str:
         """中文标题，按显示宽度对齐；末尾是示例和写入的约定。"""
@@ -49,9 +54,9 @@ class Parser(argparse.ArgumentParser):
 
         tail = ["", "示例：", *(f"  {x}" for x in EXAMPLES[self.prog])]
         if self.prog == "stock":
-            out = ["用法：stock [命令] [选项]", "", self.description, "", f"  {base.pad('stock', 12)}打开选择界面；非终端里只显示现状和下一步"]
+            out = ["用法：stock [命令] [选项]", "", self.description, "", f"  {base.pad('stock', 12)}显示现状、下一步和常用任务"]
             for name, names in GROUPS.items():
-                out += ["", f"{name}：", *(f"  {base.pad(n, 12)}{COMMANDS[n]}" for n in names)]
+                out += ["", f"{name}：", *(f"  {base.pad(n, 14)}{COMMANDS[n]}" for n in names)]
             out += ["", "选项：", *(f"  {base.pad(', '.join(x.option_strings), 24)}{x.help}" for x in self._actions if x.option_strings), *tail, "",
                     "写入先列预览再确认：-n 仅预览，-y 跳过确认（照样检查）；非交互时没有 -y 不执行。",
                     "退出码：0 完成或仅预览，1 冲突、重复或结果不完整，2 出错，3 没有确认、没有执行，130 取消。"]
@@ -392,6 +397,10 @@ def build() -> Parser:
     p.add_argument("no", metavar="单号", help="要冲销的单号（可写末尾几位）")
     p.add_argument("--note", metavar="原因", default="", help="填写冲销原因")
     _epilogs(top)
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("-h", "--help", action="help", help="显示用法")
+    common.add_argument("--json", action="store_true", help="输出 JSON")
+    usage.register(sub, [common])
     return top
 
 
@@ -974,6 +983,8 @@ def main(argv: list[str] | None = None) -> int:
     from . import describe
 
     try:
+        if argv[:1] == ["_complete"] and len(argv) == 2:
+            return describe.complete(argv[1])
         top = build()
         if argv in (["--describe"], ["--describe-commands"], ["--print-completion"], ["--print-completion", "zsh"]):
             describe.emit(argv[0], top)
@@ -984,12 +995,14 @@ def main(argv: list[str] | None = None) -> int:
         if argv in ([], ["--json"]):
             from . import tui
             if not argv and tty():
-                return tui.start()
+                print(usage.overview(), end="\n\n")
             got = tui.status()
             dump(got) if argv else print("\n".join(f"{base.pad(k, 10)}{v}" for k, v in got.items()))
             return DONE
         a = top.parse_args(argv)
         a.json = a.json or argv[0] == "--json"
+        if a.command in usage.COMMANDS:
+            return usage.render(a, describe.commands(top))
         if not hasattr(a, "run"):
             raise StockError("要写命令；用 stock -h 看用法")
         return a.run(a)

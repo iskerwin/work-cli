@@ -164,7 +164,7 @@ def test_describe(run):
             assert c["path"] in ("tidy", f"tidy {a.command}")
     marks = {c["path"]: (c["effect"], c["undo"]) for c in tree_["commands"]}
     assert marks["tidy sort"] == ("move", True) and marks["tidy keep"] == marks["tidy rules"] == ("rewrite", False)
-    assert {k for k, v in marks.items() if v[0] == "read"} == {"tidy", "tidy find", "tidy history", "tidy models", "tidy check", "tidy health"}
+    assert {k for k, v in marks.items() if v[0] == "read"} == {"tidy", "tidy find", "tidy history", "tidy models", "tidy check", "tidy health", "tidy help", "tidy doctor", "tidy capabilities"}
     out = run("--help").stdout
     assert "--describe" in out and all(v in out for v in cli.COMMANDS.values())
     for title, names in cli.GROUPS:
@@ -281,7 +281,7 @@ def play(monkeypatch, capfd, home):
     def go(*answers):
         left = [str(x) for x in answers]
         monkeypatch.setattr("builtins.input", lambda q="": (print(q), left.pop(0))[1])
-        assert cli.main([]) == 0 and not left
+        assert tui.run() == 0 and not left
         return "".join(capfd.readouterr())
     return go
 

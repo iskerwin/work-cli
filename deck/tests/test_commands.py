@@ -18,3 +18,9 @@ def test_catalog_and_completion(capsys, monkeypatch):
     script = emit("--print-completion")
     assert "none" in script and "跳过起草" in script
     subprocess.run(["zsh", "-n"], input=script, text=True, check=True)
+
+
+def test_completion_uses_a_shell_safe_picker():
+    from deck.core import completion
+    script = completion.zsh(commands.parser())
+    assert "deck.cli.archive_ids" in script and "<lambda>" not in script

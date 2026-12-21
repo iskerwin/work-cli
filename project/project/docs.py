@@ -44,7 +44,7 @@ def form(cfg: Config, name: str) -> Form:
         except ValueError:
             pass
     rows = [re.split(r"\s{2,}", line.strip(), maxsplit=1) for line in out.splitlines() if line.strip()]
-    fields = [r[1] for r in rows if len(r) == 2 and r[0] in ("填", "选一项")]
+    fields = [r[1] for r in rows if len(r) == 2 and r[0] in ("填", "选一项", "表单")]
     if code or not fields:
         raise ProjectError(f"「{name}」不能按数据填：{out.strip()[:300]}\n"
                            "改为复制空白模板：project open <项目> --tool doc -- use <模板> <项目文件夹>")
