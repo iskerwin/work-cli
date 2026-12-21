@@ -14,12 +14,12 @@ import unicodedata
 from datetime import date
 from pathlib import Path
 
-from . import KbError, ai, config, describe, export, external, guard, journal, legacy, notes, search, store, versions, work
+from . import KbError, ai, config, confirm, describe, export, external, guard, journal, legacy, notes, search, store, versions, work
 from .config import Scope
 from .journal import Plan
 from .store import Item, View
 
-NOT_RUN = 3  # 没有执行（缺确认，或回答了不执行）
+NOT_RUN = confirm.NOT_RUN  # 退出码见 confirm.py
 COMMANDS = {
     "find": "搜索资料和笔记（可直接写问题）", "show": "查看条目的内容、关联和版本", "open": "打开原件或笔记，或在访达中定位", "add": "记一条笔记，或收录文件",
     "new": "按模板新建产品档案、案例和指南", "list": "按分类浏览，或统计各类数量", "edit": "修改字段、标签和正文", "link": "关联产品、案例、资料和笔记",
@@ -84,21 +84,13 @@ def choose(question: str, options: list[str], default: str = "") -> str:
 
 
 def agree(a, question: str) -> bool:
-    """-y 直接执行，-n 和 --json 不问，其余在终端里问一次。"""
-    if a.dry_run:
-        return False
-    return a.yes or not a.json and tty() and ask(f"{question}[y/N]").lower() in ("y", "yes", "是")
+    """-y 直接执行，-n 和 --json 不问，其余在终端里问一次（见 confirm.py）。"""
+    return confirm.agree(a, question, tty())
 
 
 def not_done(a) -> int:
     """没有执行时的说明和退出码：-n 为 0，没有确认为 3。"""
-    if a.json:
-        pass
-    elif a.dry_run:
-        print("（仅预览，没有执行）")
-    else:
-        print("没有执行" if tty() else "没有执行：不在终端里，确认无误后加 -y", file=sys.stderr)
-    return 0 if a.dry_run else NOT_RUN
+    return confirm.stopped(a)
 
 
 def finish(a, plans: Plan | list[Plan], extra: dict | None = None) -> int:

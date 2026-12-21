@@ -1,14 +1,23 @@
-"""同步独立包所需的查询代码，并检查本地副本是否过期。"""
+"""把 tools/ 里共用的代码同步到各工具包，加 --check 只检查副本是否过期。
+
+usage.py 给有 recipes.py 的包（只读查询入口）；confirm.py 和它的测试 test_confirm.py 给 tools.list 里的每个工具（确认和退出码）。"""
 # @internal
 from pathlib import Path
 import sys
 
 root = Path(__file__).resolve().parents[1]
-source = (root / "tools/usage.py").read_bytes()
-for path in root.glob("*/*/recipes.py"):
-    target = path.with_name("usage.py")
-    if "--check" in sys.argv:
-        if target.read_bytes() != source:
-            raise SystemExit(f"请同步 {target}")
-    else:
-        target.write_bytes(source)
+tools = (root / "tools.list").read_text(encoding="utf-8").split()
+copies = {"usage.py": [p.with_name("usage.py") for p in root.glob("*/*/recipes.py")],
+          "confirm.py": [root / t / t / "confirm.py" for t in tools],
+          "test_confirm.py": [root / t / "tests" / "test_confirm.py" for t in tools]}
+stale = []
+for name, targets in copies.items():
+    source = (root / "tools" / name).read_bytes()
+    for target in targets:
+        if "--check" in sys.argv:
+            if not target.is_file() or target.read_bytes() != source:
+                stale.append(target.relative_to(root))
+        else:
+            target.write_bytes(source)
+if stale:
+    raise SystemExit("请运行 uv run --no-project tools/sync_usage.py 同步：" + "、".join(map(str, stale)))

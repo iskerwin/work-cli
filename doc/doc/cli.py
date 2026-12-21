@@ -16,11 +16,10 @@ from pathlib import Path
 
 from . import DocError, agent, archive, books, bundle, checks, clauses, config, contracts, convert, db, finalize, journal, keychain, library, merge, money, quote, quotes
 from .config import Config
-from . import forms, guide, intake, local
+from . import confirm, forms, guide, intake, local
 from .journal import Plan
 
-NOT_RUN = 3
-YES = ("y", "yes", "是")  # 其他回答和回车都算不同意
+NOT_RUN = confirm.NOT_RUN  # 退出码见 confirm.py
 COMMANDS = {
     "help": "按任务或关键词查命令和步骤",
     "list": "列出模板或档案", "show": "查看模板规则或档案详情", "new": "在当前目录新建空白文档",
@@ -109,21 +108,12 @@ def idle(a: argparse.Namespace) -> bool:
 
 
 def agree(a: argparse.Namespace, question: str = "执行以上改动") -> bool:
-    """写入前唯一的确认。没同意时不动任何东西，退出码由 declined 给出。"""
-    if a.dry_run or a.yes:
-        return not a.dry_run
-    if idle(a):
-        if not a.json:
-            print("没有执行；确认无误后加 -y", file=sys.stderr)
-        return False
-    if ask(f"{question}？[y/N]").lower() in YES:
-        return True
-    print("已取消，没有执行")
-    return False
+    """写入前唯一的确认（见 confirm.py）。没同意时不动任何东西，退出码由 declined 给出。"""
+    return confirm.agree(a, question, tty())
 
 
 def declined(a: argparse.Namespace) -> int:
-    return 0 if a.dry_run else NOT_RUN
+    return confirm.stopped(a)
 
 
 def save_new(a: argparse.Namespace, title: str, out: Path, write: Callable[[Path], object], notes: list[str] | None = None, code: int = 0, replace: bool = False) -> int:

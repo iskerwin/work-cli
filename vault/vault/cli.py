@@ -12,10 +12,10 @@ import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 
-from . import VaultError, actions, config, describe, scan, system, tree
+from . import VaultError, actions, config, confirm, describe, scan, system, tree
 from .tree import shown
 
-NOT_RUN = 3  # 没有执行（缺确认，或回答了不执行）
+NOT_RUN = confirm.NOT_RUN  # 退出码见 confirm.py
 COMMANDS = {
     "add": "加密保存文件，逐项核对（默认保留原件）",
     "get": "取回文件到指定位置（得到明文）",
@@ -71,16 +71,10 @@ def finish(a: argparse.Namespace, lines: list[str], do: Callable[[actions.Say], 
     """预览 → 确认 → 执行。-n 返回 0；没有确认（不在终端又没加 -y，或回答不执行）返回 3。"""
     if not a.json:
         print("\n".join(f"  {x}" for x in lines))
-    asking = not (a.dry_run or a.yes or a.json) and tty()
-    go = not a.dry_run and (a.yes or asking and ask(f"{question}[y/N]").lower() in ("y", "yes", "是"))
-    if not go:
+    if not confirm.agree(a, question, tty()):
         if a.json:
             dump({"预览": lines, "已执行": False})
-        elif a.dry_run:
-            print("（仅预览，没有执行）")
-        else:
-            print("没有执行" if asking else "没有执行：不在终端里，确认无误后加 -y", file=sys.stderr)
-        return 0 if a.dry_run else NOT_RUN
+        return confirm.stopped(a)
     result = do(say(a))
     if a.json:
         dump({"预览": lines, "已执行": True, **result})

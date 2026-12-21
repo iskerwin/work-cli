@@ -7,12 +7,11 @@ import json
 import sys
 from pathlib import Path
 
-from . import base, buying, excel, label, ledger, master, money, pricing, reports, scan, undo
+from . import base, buying, confirm, excel, label, ledger, master, money, pricing, reports, scan, undo
 from . import db as D
 from .base import Conflict, StockError
 
-DONE, PENDING, FAILED, NOT_RUN, CANCELLED = 0, 1, 2, 3, 130
-YES = ("y", "yes", "是")  # 其他回答和回车都算不同意
+from .confirm import CANCELLED, DONE, FAILED, NOT_RUN, PENDING, YES  # noqa: F401  退出码见 confirm.py，测试和其他模块按名字用
 COMMANDS = {
     "list": "列出物品、库存、采购单和资料", "show": "查看物品、单据、批次、设备或项目详情", "item": "管理物品、条码、包装换算和标签", "supplier": "管理供应商档案", "purchase": "管理需求、计划、采购单和供应商退货",
     "inventory": "办理入库、领用、退库、借还、调拨和盘点", "settle": "登记付款、退款、发票和报销", "price": "登记报价，比价和测算成本", "scan": "识别单据和条码，确认后入账", "report": "查看报表和提醒，导出 Excel",
@@ -454,21 +453,12 @@ def dump(data) -> None:
 
 
 def agree(a, question: str = "执行以上改动") -> bool:
-    """写入前唯一的确认。没同意时不动任何东西，退出码由 declined 给出。"""
-    if a.dry_run or a.yes:
-        return not a.dry_run
-    if a.json or not tty():
-        if not a.json:
-            print("没有执行；确认无误后加 -y", file=sys.stderr)
-        return False
-    if input(f"{question}？[y/N] ").strip().lower() in YES:
-        return True
-    print("已取消，没有执行")
-    return False
+    """写入前唯一的确认（见 confirm.py）。没同意时不动任何东西，退出码由 declined 给出。"""
+    return confirm.agree(a, question, tty())
 
 
 def declined(a) -> int:
-    return DONE if a.dry_run else NOT_RUN
+    return confirm.stopped(a)
 
 
 def save_new(a, title: str, path: Path, write, facts: dict | None = None) -> int:

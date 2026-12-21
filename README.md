@@ -38,7 +38,9 @@ constraints=$(uv export --locked --no-default-groups --no-emit-project --no-hash
 
 ## 开发
 
-七个工具的只读查询入口由 `tools/usage.py` 维护。各包的 `recipes.py` 描述业务步骤、核对方法和本机检查。修改共用入口后运行 `uv run --no-project tools/sync_usage.py`，加 `--check` 检查副本。安装后的工具在本包内读取帮助，不要求同级仓库或其他工具。
+七个工具的只读查询入口由 `tools/usage.py` 维护。各包的 `recipes.py` 描述业务步骤、核对方法和本机检查。九个工具的确认和退出码由 `tools/confirm.py` 维护，`tools/test_confirm.py` 是每个工具都带的同一份测试。修改这些共用文件后运行 `uv run --no-project tools/sync_usage.py`，加 `--check` 检查副本。
+
+退出码：0 完成或仅预览，1 有待处理事项（加 `-n` 时也一样），2 出错，3 没有执行（回答了不执行，或不在终端又没加 `-y`），130 取消。安装后的工具在本包内读取帮助，不要求同级仓库或其他工具。
 
 ```zsh
 cd doc
@@ -46,4 +48,4 @@ net-with-proxy uv sync --frozen
 uv run --frozen pytest -q
 ```
 
-在对应的工具目录运行测试。CI 按变更目录选择工具，修改根目录配置或 `tools/` 会跑全部。CI 另在 Linux 上检查 `usage.py` 副本，并用根目录的 `ruff.toml` 查未定义和未使用的名字，提交前可运行 `ruff check`。依赖本机 Vision 的用例列在各自的 tests/vision-local.txt，需在 Mac 上运行。旧迁移文档中的分仓登记步骤仅供回溯。原提交通过 Git subtree 保留，可用 `git log --full-history --no-merges -- doc/cli.py doc/doc/cli.py` 追溯文件。
+在对应的工具目录运行测试。CI 按变更目录选择工具，修改根目录配置或 `tools/` 会跑全部。CI 另在 Linux 上检查 `usage.py`、`confirm.py` 和 `test_confirm.py` 的副本，并用根目录的 `ruff.toml` 查未定义和未使用的名字，提交前可运行 `ruff check`。依赖本机 Vision 的用例列在各自的 tests/vision-local.txt，需在 Mac 上运行。旧迁移文档中的分仓登记步骤仅供回溯。原提交通过 Git subtree 保留，可用 `git log --full-history --no-merges -- doc/cli.py doc/doc/cli.py` 追溯文件。

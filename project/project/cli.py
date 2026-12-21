@@ -19,12 +19,12 @@ from pathlib import Path
 
 from ruamel.yaml import YAML, YAMLError
 
-from . import ProjectError, actions, config, describe, docs, excel, external, home, index, journal, model, naming, overview, progress
+from . import ProjectError, actions, config, confirm, describe, docs, excel, external, home, index, journal, model, naming, overview, progress
 from .config import Config
 from .journal import Plan
 from .model import Project
 
-NOT_RUN = 3  # 没有执行：没有确认，或非交互时缺 -y（-n 是要求只看，退出码 0）
+NOT_RUN = confirm.NOT_RUN  # 退出码见 confirm.py
 COMMANDS = {
     "list": "列出和筛选项目，导出汇总或更新台账", "show": "查看项目资料、进度和待处理事项", "new": "新建项目",
     "adopt": "接管已有的项目文件夹", "edit": "修改字段、状态、资料要求和待办", "check": "检查缺失、逾期和待确认",
@@ -75,24 +75,13 @@ def choose(question: str, options: list[str], default: str = "") -> str:
 
 
 def confirmed(a: argparse.Namespace, question: str) -> bool:
-    """-n 不执行；-y 直接执行；终端里问一句；非交互或 --json 缺 -y 时不执行。"""
-    if a.dry_run or a.yes:
-        return not a.dry_run
-    if a.json or not tty():
-        if not a.json:  # JSON 里有「已执行」
-            print("没有执行；确认无误后加 -y", file=sys.stderr)
-        return False
-    if ask(f"{question}[y/N]").lower() in ("y", "yes", "是"):
-        return True
-    print("已取消，没有执行", file=sys.stderr)
-    return False
+    """-n 不执行；-y 直接执行；终端里问一句；非交互或 --json 缺 -y 时不执行（见 confirm.py）。"""
+    return confirm.agree(a, question, tty())
 
 
 def stopped(a: argparse.Namespace) -> int:
     """没有执行时的退出码。"""
-    if a.dry_run and not a.json:
-        print("（仅预览，没有执行）")
-    return 0 if a.dry_run else NOT_RUN
+    return confirm.stopped(a)
 
 
 def finish(a: argparse.Namespace, plans: Plan | list[Plan], make: Callable[[], Plan] | None = None) -> int:

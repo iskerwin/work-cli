@@ -12,10 +12,10 @@ import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 
-from . import TidyError, ai, archive, config, describe, dupes, external, filing, find, journal, learn, manual, paths, preview, protect, rename, store
+from . import TidyError, ai, archive, config, confirm, describe, dupes, external, filing, find, journal, learn, manual, paths, preview, protect, rename, store
 from .config import Config, Scope
 
-NOT_RUN = 3  # 没有执行（缺确认，或回答了不执行）
+NOT_RUN = confirm.NOT_RUN  # 退出码见 confirm.py
 COMMANDS = {
     "sort": "整理散落或放错位置的文件",
     "rename": "按命名规则重命名文件",
@@ -98,24 +98,14 @@ def show_scopes(scopes: list[Scope], err: bool = False) -> None:
 
 
 def agree(a: argparse.Namespace, question: str) -> bool:
-    if a.dry_run:
-        return False
-    if a.yes:
-        return True
-    if a.json or not tty():
-        return False
-    return ask(f"{question}[y/N]").lower() in ("y", "yes", "是")
+    return confirm.agree(a, question, tty())
 
 
 def refuse(a: argparse.Namespace, data: dict) -> int:
-    """没有执行时的收尾：-n 返回 0；没有确认（不在终端又没加 -y，或回答不执行）返回 3。"""
+    """没有执行时的收尾：-n 返回 0；没有确认（不在终端又没加 -y，或回答不执行）返回 3（见 confirm.py）。"""
     if a.json:
         dump(data | {"已执行": False})
-    elif a.dry_run:
-        out("（仅预览，没有执行）")
-    else:
-        out("没有执行" if tty() else "没有执行：不在终端里，确认无误后加 -y", err=True)
-    return 0 if a.dry_run else NOT_RUN
+    return confirm.stopped(a)
 
 
 def line(it: journal.Item) -> str:

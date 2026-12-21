@@ -10,11 +10,11 @@ import sys
 import unicodedata
 from pathlib import Path
 
-from . import DeviceError, company as co, journal, listbook as lb, paths, rules
+from . import DeviceError, company as co, confirm, journal, listbook as lb, paths, rules
 from .journal import Plan
 
 
-NOT_RUN = 3
+NOT_RUN = confirm.NOT_RUN  # 退出码见 confirm.py
 documents: list[str] | None = None  # 带 --json 时 JSON 先收在这里，由 cli 单独写到标准输出
 
 
@@ -58,24 +58,13 @@ def choose(question: str, options: list[str]) -> str:
 
 
 def go(a, what: str = '执行') -> bool:
-    """预览已打印之后，是否执行：-n 仅预览；-y 直接执行；终端里问一句；不在终端（或 --json）又没有 -y 时不执行。"""
-    if getattr(a, 'dry_run', False):
-        print('（仅预览，没执行）')
-        return False
-    if getattr(a, 'yes', False):
-        return True
-    if getattr(a, 'json', False) or not tty():
-        print('没执行：不在终端里，要执行加 -y')
-        return False
-    if ask(f'{what}？[y/N]').lower() in ('y', 'yes', '是'):
-        return True
-    print('已取消，没执行')
-    return False
+    """预览已打印之后，是否执行：-n 仅预览；-y 直接执行；终端里问一句；不在终端（或 --json）又没有 -y 时不执行（见 confirm.py）。"""
+    return confirm.agree(a, what, tty())
 
 
 def stopped(a) -> int:
-    """没有执行时的退出码。"""
-    return 0 if getattr(a, 'dry_run', False) else NOT_RUN
+    """没有执行时的说明和退出码。"""
+    return confirm.stopped(a)
 
 
 def finish(a, plans: Plan | list[Plan], what: str = '执行以上改动') -> int:

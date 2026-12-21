@@ -86,3 +86,5 @@ reimb/reimb/home.py -> reimb/tests/test_manual.py | 访达移动和状态目录
 reimb/reimb/cli.py -> reimb/tests/test_manual.py | 默认制表和定额分配
 reimb/reimb/invoice.py -> reimb/tests/test_manual.py | 发票命名
 deck/deck/cli.py -> deck/tests/test_cli.py | 复制文稿、撤销和构建的检查
+tools/confirm.py -> tools/test_confirm.py | 确认和退出码的约定；改后运行 tools/sync_usage.py 同步到各工具
+tools/test_confirm.py -> tools/sync_usage.py | 同步到每个工具的 tests/
