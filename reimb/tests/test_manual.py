@@ -117,3 +117,15 @@ def test_ready_can_return_to_pool_and_no_claims_needed(box):
 def test_legacy_mode_refuses_a_manual_workspace(legacy_box):
     (legacy_box.home / "待提交").mkdir()
     assert "请关闭 REIMB_LEGACY" in legacy_box.run("list", ok=1)
+
+
+def test_check_reports_open_rows_without_writing(box):
+    box.give((1, "10.00"), (2, "40.00"))
+    box.run("format", sheet(box.root / "Ledger.xlsx", ("2026-12-01", 50, "车费", "发票")), "-y")
+    expense = box.home / "待提交/202612/费用报销"
+    move(box, 1, expense)
+    move(box, 2, expense)
+    for args in (("-n",), ()):  # a preview, and a script with no terminal and no -y
+        out = box.run("check", "202612", *args, ok=1)
+        assert "1 行待核" in out
+    assert not (box.home / "待提交/202612/配票核对.xlsx").exists()

@@ -98,8 +98,8 @@ def write(a: argparse.Namespace, what: str, plan, ans: Answers | None = None, mo
                         say_next(load(cfg), [])
                 return int(strict and bool(w.warn))
             go = confirmed(a, f"确认只导入 {w.cutoff} 起的明细" if w.cutoff else what, "" if w.cutoff else more)
-            if not go:
-                return 0
+            if not go:  # previewed or declined: what was held back still counts, as when there is nothing to write
+                return int(strict and bool(w.warn))
             if go == "y":
                 break
             try:
