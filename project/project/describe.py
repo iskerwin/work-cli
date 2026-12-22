@@ -2,10 +2,8 @@
 from __future__ import annotations
 
 import argparse
-from . import usage
-import json
-import re
-from pathlib import Path
+
+from . import catalog, usage
 
 TASKS = [
     ("浏览、筛选客户项目，查看待处理事项", "project", ["项目管理", "客户项目", "待处理", "进行中", "已归档"], ""),
@@ -57,52 +55,22 @@ def shown(name: str) -> str:
 
 
 def tasks() -> list[dict]:
-    source = "~/" + str(Path(__file__).relative_to(Path.home())) if Path(__file__).is_relative_to(Path.home()) else __file__
-    return [{"group": "项目", "task": t, "how": "run", "run": run, "keywords": k, **({"then": then} if then else {}), "source": f"{source}:{n}"}
-            for n, (t, run, k, then) in enumerate(TASKS, 11)]
+    return catalog.tasks(__file__, "项目", TASKS)
 
 
 def commands(top: argparse.ArgumentParser) -> dict:
-    sub = next(x for x in top._actions if isinstance(x, argparse._SubParsersAction))
-    help_of = {c.dest: c.help for c in sub._choices_actions}
-    out = [_node("project", "", "管理客户项目的资料、进度和状态", top, "project")]
-    for name, p in sub.choices.items():
-        marks = [f"[{x.metavar}]" if x.nargs in ("?", "*") else f"<{x.metavar}>" for x in p._actions if not x.option_strings]
-        out.append(_node(f"project {name}", "project", help_of[name], p, " ".join([f"project {name}", *marks])))
-    return {"version": 1, "commands": out, "moved": MOVED}
-
-
-def _node(path: str, parent: str, desc: str, p: argparse.ArgumentParser, usage: str) -> dict:
-    options = [{"flag": x.option_strings[0] if x.option_strings else "", "value": "" if x.nargs == 0 else str(x.metavar or x.dest),
-                "required": x.required, "type": "str", "default": None, "choices": list(x.choices or []), "desc": x.help or ""}
-               for x in p._actions if not isinstance(x, (argparse._HelpAction, argparse._SubParsersAction))]
-    effect, undo, examples = ABOUT[path.partition(" ")[2]]
-    return {"path": path, "parent": parent, "usage": usage, "desc": desc, "help": p.format_help(), "options": options, "examples": examples,
-            "effect": effect, "undo": undo}
-
-
-def grouped(groups, about: dict[str, str], quote, pad: str = "    ") -> list[str]:
-    """按组列出命令的 zsh 语句，结果放在 ret。自己排版：_describe 每组各自对齐，组间会错开；
-    local-ordered 是 dotfiles 里 fzf-tab 不重排的上下文。有候选要返回 0，否则 zsh 换匹配规则重跑，顺序会乱。"""
-    wide = max(map(len, about))
-    out = ['local curcontext="${curcontext%:*}:local-ordered"', "local -a found labels"]
-    for title, names in groups:
-        out += [f"found=( {' '.join(names)} )", f"labels=( {' '.join(quote(f'{n:<{wide}}  -- {about[n]}') for n in names)} )",
-                f"compadd -V {quote(title)} -X {quote(title)} -l -d labels -a found && ret=0"]
-    return [pad + x for x in out]
+    def about(name, p):
+        effect, undo, examples = ABOUT[name]
+        return examples, effect, undo
+    return catalog.commands("project", top, "管理客户项目的资料、进度和状态", about, moved=MOVED)
 
 
 def completion(top: argparse.ArgumentParser) -> str:
     """completions/_project 的内容：命令、选项和每个固定词都带说明，说明与 -h 同源。"""
     from . import cli
 
-    sub = next(x for x in top._actions if isinstance(x, argparse._SubParsersAction))
-
-    def q(text: str) -> str:
-        return "'" + text.replace("'", "'\\''") + "'"
-
-    def esc(text: str) -> str:
-        return re.sub(r"([\[\]:\\])", r"\\\1", text)
+    sub = catalog.subs(top)
+    q, esc = catalog.q, catalog.esc
 
     def words(name: str, table: dict[str, str]) -> str:
         return f"  local -a {name}=( {' '.join(q(f'{k}:{v}') for k, v in table.items())} )"
@@ -164,8 +132,7 @@ _project_companies() {
       *) break ;;
     esac
   done"""
-    out = ["#compdef project", "# 由 project --print-completion 生成，不要手改；改了命令后重新生成（tests 会核对）", "",
-           dynamic, "# 字段=值：先补字段，等号后面补该字段的固定词", "_project_fields() {", words("fields", cli.FIELD)]
+    out = [*catalog.header("project"), dynamic, "# 字段=值：先补字段，等号后面补该字段的固定词", "_project_fields() {", words("fields", cli.FIELD)]
     for n, (field, table) in enumerate(cli.VALUES.items()):
         out += [words("found", table), f"  if compset -P {q(field + '=')}; then"]
         out += ["    compset -P '*[,，、]'"] if field == "子系统" else []
@@ -185,31 +152,14 @@ _project_companies() {
             "  case ${words[(r)(show|mode|set|remove|export|import|link)]-} in", "    mode) _describe -t modes 模式 modes ;;",
             "    set) if [[ $words[CURRENT-1] == set ]]; then _message '编号或名称'", "         elif compset -P '*='; then _message 值",
             "         else _describe -t fields 字段 items -S '='; fi ;;", "    import) _files -g '*.xls[xm](-.)' ;;", "    *) _message 内容 ;;", "  esac", "}", "",
-            "_project() {", root, "  if (( CURRENT == 2 )); then", "    local ret=1", *grouped(cli.GROUPS, {c.dest: c.help for c in sub._choices_actions}, q),
+            "_project() {", root, "  if (( CURRENT == 2 )); then", "    local ret=1", *catalog.grouped(cli.GROUPS, {c.dest: c.help for c in sub._choices_actions}),
             "    [[ $PREFIX == -* ]] && _arguments " + " ".join(q(f"{o}[{esc(x.help)}]" + ("" if x.nargs == 0 else f":{x.metavar}:_files -/"))
                                                                for x in top._actions for o in x.option_strings) + " && ret=0",
             "    return ret", "  fi", "  local cmd=$words[2]", "  shift words; (( CURRENT-- ))", "  case $cmd in"]
     for name, p in sub.choices.items():
-        specs = []
-        for x in p._actions:
-            tail = "" if x.nargs == 0 else f":{esc(x.metavar)}:{values(name, x)}"
-            if x.option_strings:
-                star = "*" if isinstance(x, argparse._AppendAction) else f"({' '.join(x.option_strings)})"
-                tail = ":" + tail if x.nargs == "?" else tail
-                specs += [q(f"{star}{o}[{esc(x.help)}]{tail}") for o in x.option_strings]
-            else:
-                specs.append(q({"*": "*", "?": ":"}.get(x.nargs, "") + tail))
-        out += [f"    {name}) _arguments -s " + " \\\n      ".join(specs) + " ;;"]
-    # 自动加载的第一次调用也要给出结果，直接 source 时则登记补全
-    return "\n".join([*out, "  esac", "}", "", "if [[ ${funcstack[1]-} == _project ]]; then", '  _project "$@"', "else",
-                      "  compdef _project project", "fi"])
+        out += [f"    {name}) _arguments -s " + " \\\n      ".join(catalog.specs(p, lambda x, name=name: values(name, x))) + " ;;"]
+    return "\n".join([*out, "  esac", "}", *catalog.footer("project")])
 
 
 def emit(flag: str, top: argparse.ArgumentParser) -> None:
-    if flag == "--describe":
-        for t in tasks():
-            print(json.dumps(t, ensure_ascii=False))
-    elif flag.startswith("--print-completion"):
-        print(completion(top))
-    else:
-        print(json.dumps(commands(top), ensure_ascii=False))
+    catalog.emit(flag, tasks, lambda: commands(top), lambda: completion(top))

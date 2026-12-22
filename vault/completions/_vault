@@ -112,7 +112,7 @@ _vault() {
       '(-h --help)--help[显示用法]' \
       '(--image)--image[指定加密映像（默认取配置，再默认 ~/Documents/密钥｜Vault.dmg）]:映像:_files -g "*.dmg(-.)"' \
       '(--json)--json[输出 JSON]' \
-      ':任务:((保存\:加密保存恢复码 取回\:取回文件并关闭映像 备份\:备份加密映像))' ;;
+      '*:任务:((保存\:加密保存恢复码 取回\:取回文件并关闭映像 备份\:备份加密映像))' ;;
     capabilities) _arguments -s '(-h --help)-h[显示用法]' \
       '(-h --help)--help[显示用法]' \
       '(--image)--image[指定加密映像（默认取配置，再默认 ~/Documents/密钥｜Vault.dmg）]:映像:_files -g "*.dmg(-.)"' \

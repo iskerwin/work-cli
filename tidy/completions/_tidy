@@ -1,9 +1,10 @@
 #compdef tidy
+# 由 tidy --print-completion 生成，不要手改；改了命令后重新生成（tests 会核对）
+
 _tidy_history() {
   local -a rows; rows=(${(f)"$(command tidy _complete history "$line[1]" 2>/dev/null)"})
   _describe -t operations 记录 rows
 }
-# 由 tidy --print-completion 生成，不要手改；改了命令后重新生成（tests 会核对）
 
 _tidy_scope() {
   local -a scopes=(

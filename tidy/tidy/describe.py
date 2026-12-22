@@ -2,10 +2,9 @@
 from __future__ import annotations
 
 import argparse
-from . import usage
 import json
-import re
-from pathlib import Path
+
+from . import catalog, usage
 
 JOBS = {
     "com.iskerwin.tidy-daily": "每天整理文件名、提醒安装照片、刷新知识库",
@@ -46,63 +45,23 @@ def gone(argv: list[str]) -> str:
     return ""
 
 
+subs = catalog.subs  # 测试按这个名字取子命令
+
+
 def tasks() -> list[dict]:
-    here = Path(__file__)
-    source = "~/" + str(here.relative_to(Path.home())) if here.is_relative_to(Path.home()) else str(here)
-    lines = here.read_text(encoding="utf-8").splitlines()
-    return [{"group": "文件整理", "task": t, "how": "run", "run": run, "keywords": k, "then": then,
-             "source": f"{source}:{next(n for n, x in enumerate(lines, 1) if json.dumps(run, ensure_ascii=False) in x)}"} for t, run, k, then in TASKS] + [
-        {"group": "自动运行", "task": title, "how": "auto", "job": job,
-         "source": f"{source}:{next(n for n, x in enumerate(lines, 1) if job in x)}"} for job, title in JOBS.items()]
-
-
-def subs(top: argparse.ArgumentParser) -> argparse._SubParsersAction:
-    return next(x for x in top._actions if isinstance(x, argparse._SubParsersAction))
+    return catalog.tasks(__file__, "文件整理", TASKS, [{"group": "自动运行", "task": title, "how": "auto", "job": job} for job, title in JOBS.items()])
 
 
 def commands(top: argparse.ArgumentParser) -> dict:
-    sub = subs(top)
-    out = [_node("tidy", "", "整理文件：归位、命名、查找、查重", top, "tidy")]
-    for c in sub._choices_actions:
-        p = sub.choices[c.dest]
-        marks = [f"[{x.metavar}]" if x.nargs in ("?", "*") else f"<{x.metavar}>" for x in p._actions if not x.option_strings]
-        marks += [f"{x.option_strings[0]} <{x.metavar}>" for x in p._actions if x.option_strings and x.required]
-        out.append(_node(f"tidy {c.dest}", "tidy", c.help, p, " ".join([f"tidy {c.dest}", *marks])))
-    return {"version": 1, "commands": out, "moved": MOVED}
-
-
-def _node(path: str, parent: str, desc: str, p: argparse.ArgumentParser, usage: str) -> dict:
-    options = [{"flag": x.option_strings[0] if x.option_strings else "", "value": "" if x.nargs == 0 else str(x.metavar or x.dest), "required": x.required,
-                "type": "int" if x.type is int else "str", "default": x.default if isinstance(x.default, str) and x.default != argparse.SUPPRESS else None,
-                "choices": list(x.choices or []), "desc": x.help or ""}
-               for x in p._actions if not isinstance(x, (argparse._HelpAction, argparse._SubParsersAction))]
     from .cli import EXAMPLES
 
-    name = path.partition(" ")[2]
-    effect, undo = EFFECT.get(name, ("read", False))
-    return {"path": path, "parent": parent, "usage": usage, "desc": desc, "help": p.format_help(), "options": options, "examples": EXAMPLES[name], "effect": effect, "undo": undo}
-
-
-def grouped(groups, about: dict[str, str], quote, pad: str = "    ") -> list[str]:
-    """按组列出命令的 zsh 语句，结果放在 ret。自己排版：_describe 每组各自对齐，组间会错开；
-    local-ordered 是 dotfiles 里 fzf-tab 不重排的上下文。有候选要返回 0，否则 zsh 换匹配规则重跑，顺序会乱。"""
-    wide = max(map(len, about))
-    out = ['local curcontext="${curcontext%:*}:local-ordered"', "local -a found labels"]
-    for title, names in groups:
-        out += [f"found=( {' '.join(names)} )", f"labels=( {' '.join(quote(f'{n:<{wide}}  -- {about[n]}') for n in names)} )",
-                f"compadd -V {quote(title)} -X {quote(title)} -l -d labels -a found && ret=0"]
-    return [pad + x for x in out]
+    return catalog.commands("tidy", top, "整理文件：归位、命名、查找、查重", lambda name, p: (EXAMPLES[name], *EFFECT.get(name, ("read", False))), moved=MOVED)
 
 
 def completion(top: argparse.ArgumentParser) -> str:
     """固定词逐个带说明；待定和操作的编号不查，免得按 Tab 时读记录。"""
-    sub = subs(top)
-
-    def q(text: str) -> str:
-        return "'" + text.replace("'", "'\\''") + "'"
-
-    def esc(text: str) -> str:
-        return re.sub(r"([\[\]:\\])", r"\\\1", text)
+    sub = catalog.subs(top)
+    q = catalog.q
 
     def table(words: dict[str, str]) -> str:
         return "((" + " ".join(f"{k}\\:{json.dumps(v, ensure_ascii=False)}" for k, v in words.items()) + "))"
@@ -118,17 +77,7 @@ def completion(top: argparse.ArgumentParser) -> str:
         return "_files -/" if x.metavar == "目录" else "_files" if x.metavar == "文件" else " "
 
     def specs(p: argparse.ArgumentParser) -> list[str]:
-        out = []
-        for x in p._actions:
-            if isinstance(x, argparse._SubParsersAction):
-                continue
-            tail = "" if x.nargs == 0 else f":{esc(x.metavar)}:{values(x)}"
-            if x.option_strings:
-                many = isinstance(x, argparse._AppendAction)
-                out += [q(f"{'*' if many else '(' + ' '.join(x.option_strings) + ')'}{o}[{esc(x.help)}]{tail}") for o in x.option_strings]
-            else:
-                out.append(q({"*": "*", "?": ":"}.get(x.nargs, "") + tail))
-        return out
+        return catalog.specs(p, values)
 
     def pairs(words: dict[str, str]) -> list[str]:
         return [f"    {q(f'{k}:{v}')}" for k, v in words.items()]
@@ -140,22 +89,16 @@ def completion(top: argparse.ArgumentParser) -> str:
     root = next(x.words for x in sub.choices["rename"]._actions if x.metavar == "区域=路径")
     history = ["_tidy_history() {", '  local -a rows; rows=(${(f)"$(command tidy _complete history "$line[1]" 2>/dev/null)"})',
                "  _describe -t operations 记录 rows", "}"]
-    out = ["#compdef tidy", *history, "# 由 tidy --print-completion 生成，不要手改；改了命令后重新生成（tests 会核对）", "",
+    out = [*catalog.header("tidy"), *history, "",
            "_tidy_scope() {", "  local -a scopes=(", *pairs(scope), "  )", "  _describe -t scopes 范围 scopes", "  _files -/", "}", "",
            "_tidy_root() {", "  if compset -P '*='; then", "    _files -/", "    return", "  fi", "  local -a roots=(", *pairs(root), "  )", "  _describe -t roots 区域 roots -S =", "}", "",
            "_tidy() {", "  local curcontext=$curcontext state line ret=1", "  typeset -A opt_args",
            "  _arguments -C " + " \\\n    ".join([*specs(top), "'1: :->command'", "'*:: :->rest'"]) + " && ret=0",
-           "  if [[ $state == command ]]; then", *grouped(cli.GROUPS, {c.dest: c.help for c in sub._choices_actions}, q), "    return ret", "  fi",
+           "  if [[ $state == command ]]; then", *catalog.grouped(cli.GROUPS, {c.dest: c.help for c in sub._choices_actions}), "    return ret", "  fi",
            "  [[ $state == rest ]] || return ret", "  case $line[1] in"]
     out += [f"    {name}) _arguments -s " + " \\\n      ".join(specs(sub.choices[name])) + " ;;" for name in shown]
-    return "\n".join([*out, "  esac", "}", "", "if [[ ${funcstack[1]-} == _tidy ]]; then", '  _tidy "$@"', "else", "  compdef _tidy tidy", "fi"])
+    return "\n".join([*out, "  esac", "}", *catalog.footer("tidy")])
 
 
 def emit(flag: str, top: argparse.ArgumentParser) -> None:
-    if flag == "--describe":
-        for t in tasks():
-            print(json.dumps(t, ensure_ascii=False))
-    elif flag == "--print-completion":
-        print(completion(top))
-    else:
-        print(json.dumps(commands(top), ensure_ascii=False))
+    catalog.emit(flag, tasks, lambda: commands(top), lambda: completion(top))

@@ -2,9 +2,8 @@
 from __future__ import annotations
 
 import argparse
-import json
-import re
-from pathlib import Path
+
+from . import catalog
 
 TASKS = [
     ("查看文档命令和当前设置", "doc", ["文档", "档案", "查合同", "查报价"], ""),
@@ -109,8 +108,7 @@ EXAMPLES = {
 
 
 def tasks() -> list[dict]:
-    source = "~/" + str(Path(__file__).relative_to(Path.home())) if Path(__file__).is_relative_to(Path.home()) else __file__
-    return [{"group": "文档", "task": t, "how": "run", "run": run, "keywords": k, **({"then": then} if then else {}), "source": f"{source}:10"} for t, run, k, then in TASKS]
+    return catalog.tasks(__file__, "文档", TASKS)
 
 
 def children(p: argparse.ArgumentParser) -> dict[str, tuple[str, argparse.ArgumentParser]]:
@@ -122,21 +120,10 @@ def children(p: argparse.ArgumentParser) -> dict[str, tuple[str, argparse.Argume
 
 
 def commands(top: argparse.ArgumentParser) -> dict:
-    out = []
-
-    def walk(path: str, parent: str, desc: str, p: argparse.ArgumentParser) -> None:
-        marks = [f"[{x.metavar}]" if x.nargs in ("?", "*") else f"<{x.metavar}>" for x in p._actions if not x.option_strings and not isinstance(x, argparse._SubParsersAction)]
-        options = [{"flag": x.option_strings[0] if x.option_strings else "", "value": "" if x.nargs == 0 else str(x.metavar or x.dest), "required": x.required, "type": "str", "default": None,
-                    "choices": list(x.choices or []), "desc": x.help or ""} for x in p._actions if not isinstance(x, (argparse._HelpAction, argparse._SubParsersAction))]
-        name = path.partition(" ")[2]
+    def about(name, p):
         read = name in READS or bool(children(p))
-        out.append({"path": path, "parent": parent, "usage": " ".join([path, *marks]), "desc": desc, "help": p.format_help(), "options": options, "examples": EXAMPLES[path],
-                    "effect": "read" if read else "write", "undo": not read and name not in NO_UNDO})
-        for name, (text, q) in children(p).items():
-            walk(f"{path} {name}", path, text, q)
-
-    walk("doc", "", "工作文档的模板、报价、合同、检查、定稿和档案", top)
-    return {"version": 1, "commands": out, "moved": {}}
+        return EXAMPLES[f"doc {name}".strip()], "read" if read else "write", not read and name not in NO_UNDO
+    return catalog.commands("doc", top, "工作文档的模板、报价、合同、检查、定稿和档案", about)
 
 
 FILES = ("文件", "输出", "清单", "样板", "样表", "签署件", "文件夹", "值.json", "档案或文件", "原稿", "修订稿")
@@ -146,11 +133,7 @@ def completion(top: argparse.ArgumentParser) -> str:
     """completions/_doc 的内容：每一级命令、选项和固定词都带说明，说明与 -h 同源。"""
     from . import archive, bundle, cli, config, guide, library, local, merge, quote, quotes
 
-    def q(text: str) -> str:
-        return "'" + text.replace("'", "'\\''") + "'"
-
-    def esc(text: str) -> str:
-        return re.sub(r"([\[\]:\\])", r"\\\1", text)
+    q, esc = catalog.q, catalog.esc
 
     def words(name: str, table: dict[str, str]) -> str:
         return f"  local -a {name}=( {' '.join(q(esc_key(k) + ':' + v) for k, v in table.items())} )"
@@ -172,8 +155,7 @@ def completion(top: argparse.ArgumentParser) -> str:
     settings = {k: v[1] for k, v in config.KEYS.items()}
     special = {("set", "quote new"): "_doc_quote_set", ("set", "quote edit"): "_doc_quote_set", ("set", "edit"): "_doc_fields", ("values", "config set"): "_doc_settings", ("values", "config base"): "_doc_base", ("item", ""): "_doc_item", ("change", ""): "_doc_change",
                ("relate", ""): "_doc_relate", ("option", ""): "_doc_option", ("link", ""): "_doc_link", ("resolve", ""): "_doc_side", ("add", ""): "_doc_need", ("system", ""): "_doc_system"}
-    out = ["#compdef doc", "# 由 doc --print-completion 生成，不要手改；改了命令后重新生成（tests 会核对）", "",
-           *keyed("_doc_quote_set", "设置", quotes.HEAD, fixed), *keyed("_doc_fields", "字段", archive.FIELD, {}),
+    out = [*catalog.header("doc"), *keyed("_doc_quote_set", "设置", quotes.HEAD, fixed), *keyed("_doc_fields", "字段", archive.FIELD, {}),
            *keyed("_doc_settings", "设置", settings, {"取整": quote.ROUNDING, "计税": quote.MODE, "文档风格": library.STYLE, "编号重置": {"年月": "每月从 1 开始（默认）", "年": "每年从 1 开始", "连续": "一直往后编"},
                                                     "AI": {"claude": "用 Claude Code", "codex": "用 Codex"}}),
            *keyed("_doc_base", "字段", {k: v for k, v in {**{"单位": "所属单位（联系人）"}, **_books()}.items()}, {}),
@@ -241,33 +223,18 @@ def completion(top: argparse.ArgumentParser) -> str:
         out.append(f"{'_'.join(['_doc', *(['cmd'] if path else []), *path])}() {{")
         if kids:
             groups = cli.ACTION_GROUPS.get(" ".join(path), {"动作": tuple(kids)}) if path else cli.GROUPS
-            # 自己排版：_describe 每组各自对齐，组间会错开。local-ordered 是 dotfiles 里 fzf-tab 不重排的上下文
-            wide = max(map(len, kids))
-            level = ['    local curcontext="${curcontext%:*}:local-ordered" ret=1', "    local -a found labels"]
-            for title, names in groups.items():
-                level += [f"    found=( {' '.join(names)} )", f"    labels=( {' '.join(q(f'{name:<{wide}}  -- {kids[name][0]}') for name in names)} )",
-                          f"    compadd -V {q(title)} -X {q(title)} -l -d labels -a found && ret=0"]
+            level = ["    local ret=1", *catalog.grouped(groups.items(), {name: text for name, (text, _) in kids.items()})]
             flags = " ".join(q(f"{o}[{esc(x.help)}]") for x in p._actions for o in x.option_strings)
             out.extend(["  if (( CURRENT == 2 )); then", *level,
                         f"    [[ $PREFIX == -* ]] && _arguments {flags} && ret=0",
                         "    return ret", "  fi", "  local cmd=$words[2]", "  shift words; (( CURRENT-- ))",
                         "  case $cmd in", *[f"    {name}) {'_'.join(['_doc_cmd', *path, name])} ;;" for name in kids], "  esac", "}"])
             return
-        specs = []
-        for x in p._actions:
-            tail = "" if x.nargs == 0 else f":{esc(str(x.metavar))}:{value(path, x)}"
-            if x.option_strings:
-                star = "*" if isinstance(x, argparse._AppendAction) else f"({' '.join(x.option_strings)})"
-                tail = ":" + tail if x.nargs == "?" else tail
-                specs += [q(f"{star}{o}[{esc(x.help)}]{tail}") for o in x.option_strings]
-            else:
-                specs.append(q({"*": "*", "+": "*", "?": ":"}.get(x.nargs, "") + tail))
-        out.append("  _arguments -s " + " \\\n    ".join(specs))
+        out.append("  _arguments -s " + " \\\n    ".join(catalog.specs(p, lambda x: value(path, x))))
         out.append("}")
 
     func([], top)
-    # 自动加载的第一次调用也要给出结果，直接 source 时则登记补全
-    return "\n".join([*out, "", "if [[ ${funcstack[1]-} == _doc ]]; then", '  _doc "$@"', "else", "  compdef _doc doc", "fi"])
+    return "\n".join([*out, *catalog.footer("doc")])
 
 
 def _books() -> dict[str, str]:
@@ -277,10 +244,4 @@ def _books() -> dict[str, str]:
 
 
 def emit(flag: str, top: argparse.ArgumentParser) -> None:
-    if flag == "--describe":
-        for t in tasks():
-            print(json.dumps(t, ensure_ascii=False))
-    elif flag == "--print-completion":
-        print(completion(top))
-    else:
-        print(json.dumps(commands(top), ensure_ascii=False))
+    catalog.emit(flag, tasks, lambda: commands(top), lambda: completion(top))

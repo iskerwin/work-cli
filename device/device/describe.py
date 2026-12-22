@@ -3,11 +3,9 @@ _complete 给补全脚本动态取设备、照片和项目。安装到 PATH 后 
 from __future__ import annotations
 
 import argparse
-from . import usage
-import json
-import re
-import sys
 from pathlib import Path
+
+from . import catalog, usage
 
 TASKS = [
     ("识别安装照片，生成设备安装记录", "device scan <照片目录>", ["安装照片", "读照片", "铭牌", "水印", "识别"], "核对后 device platform export <照片目录>"),
@@ -76,69 +74,41 @@ def shown(name: str) -> str:
 
 
 def tasks() -> list[dict]:
-    here = Path(__file__)
-    source = "~/" + str(here.relative_to(Path.home())) if here.is_relative_to(Path.home()) else str(here)
-    return [{"group": "设备", "task": t, "how": "run", "run": run, "keywords": k, **({"then": then} if then else {}), "source": f"{source}:{n}"}
-            for n, (t, run, k, then) in enumerate(TASKS, 13)]
+    return catalog.tasks(__file__, "设备", TASKS)
 
 
-def _sub(top):
-    return next(x for x in top._actions if isinstance(x, argparse._SubParsersAction))
+def _about(name: str, p) -> tuple:
+    effect, undo, examples = ABOUT[name]
+    return examples, effect, undo
+
+
+def _actions(node: dict, p: argparse.ArgumentParser) -> list[dict]:
+    """动作是第一个参数的（platform export、ledger collect）：每个动作也算一个子命令。point、backup 的动作在项目之后，
+    按 can 的规则（插入到第一个占位符为止）写不成子命令，留在命令本身的说明里。"""
+    action = next((x for x in p._actions if x.dest == '动作' and getattr(x, 'words', None)), None)
+    positional = [x for x in p._actions if not x.option_strings]
+    if not node["parent"] or not (action and positional and positional[0] is action):
+        return []
+    out = []
+    for word, desc in action.words.items():
+        path = f"{node['path']} {word}"
+        examples, effect, undo = _about(path.partition(" ")[2], p)
+        out.append({**node, "path": path, "parent": node["path"], "usage": " ".join([path, *catalog.marks(p)[1:]]), "desc": desc,
+                    "options": [o for o in node["options"] if not (o["flag"] == "" and o["value"] == action.metavar)],
+                    "examples": list(examples), "effect": effect, "undo": undo})
+    return out
 
 
 def commands(top: argparse.ArgumentParser) -> dict:
-    sub = _sub(top)
-    help_of = {c.dest: c.help for c in sub._choices_actions}
-    out = [_node("device", "", top.description.partition("\n")[0], top, "device")]
-    for name, p in sub.choices.items():
-        marks = [f"[{x.metavar or x.dest}]" if x.nargs in ("?", "*") else f"<{x.metavar or x.dest}>" for x in p._actions if not x.option_strings]
-        out.append(_node(f"device {name}", "device", help_of[name], p, " ".join([f"device {name}", *marks])))
-        # 动作是第一个参数的（platform export、ledger collect）：每个动作也算一个子命令。point、backup 的动作在项目之后，
-        # 按 can 的规则（插入到第一个占位符为止）写不成子命令，留在命令本身的说明里
-        action = p._actions and next((x for x in p._actions if x.dest == '动作' and getattr(x, 'words', None)), None)
-        positional = [x for x in p._actions if not x.option_strings]
-        if action and positional and positional[0] is action:
-            rest = marks[1:]
-            for word, desc in action.words.items():
-                node = _node(f"device {name} {word}", f"device {name}", desc, p, ' '.join([f'device {name} {word}', *rest]))
-                node['options'] = [o for o in node['options'] if not (o['flag'] == '' and o['value'] == action.metavar)]
-                out.append(node)
-    return {"version": 1, "commands": out, "moved": MOVED}
-
-
-def _node(path, parent, desc, p, usage) -> dict:
-    options = [{"flag": x.option_strings[0] if x.option_strings else "", "value": "" if x.nargs == 0 else str(x.metavar or x.dest),
-                "required": x.required, "type": "str", "default": None, "choices": list(x.choices or []), "desc": x.help or ""}
-               for x in p._actions if not isinstance(x, (argparse._HelpAction, argparse._SubParsersAction))]
-    effect, undo, examples = ABOUT[path.partition(" ")[2]]
-    return {"path": path, "parent": parent, "usage": usage, "desc": desc, "help": p.format_help(), "options": options, "examples": examples,
-            "effect": effect, "undo": undo}
-
-
-def q(text: str) -> str:
-    return "'" + text.replace("'", "'\\''") + "'"
-
-
-def esc(text: str) -> str:
-    return re.sub(r"([\[\]:\\])", r"\\\1", text)
-
-
-def grouped(groups, about: dict[str, str], quote, pad: str = "    ") -> list[str]:
-    """按组列出命令的 zsh 语句，结果放在 ret。自己排版：_describe 每组各自对齐，组间会错开；
-    local-ordered 是 dotfiles 里 fzf-tab 不重排的上下文。有候选要返回 0，否则 zsh 换匹配规则重跑，顺序会乱。"""
-    wide = max(map(len, about))
-    out = ['local curcontext="${curcontext%:*}:local-ordered"', "local -a found labels"]
-    for title, names in groups:
-        out += [f"found=( {' '.join(names)} )", f"labels=( {' '.join(quote(f'{n:<{wide}}  -- {about[n]}') for n in names)} )",
-                f"compadd -V {quote(title)} -X {quote(title)} -l -d labels -a found && ret=0"]
-    return [pad + x for x in out]
+    return catalog.commands("device", top, top.description.partition("\n")[0], _about, _actions, MOVED)
 
 
 def completion(top: argparse.ArgumentParser) -> str:
     """completions/_device：命令、选项和每个固定词都带说明，与 -h 同源；设备、照片按当前目录动态取。"""
     from . import cli
 
-    sub = _sub(top)
+    sub = catalog.subs(top)
+    q, esc = catalog.q, catalog.esc
 
     def words(name, table):
         return f"  local -a {name}=( {' '.join(q(f'{k}:{v}') for k, v in table.items())} )"
@@ -166,8 +136,7 @@ def completion(top: argparse.ArgumentParser) -> str:
             return "_files -/"
         return "_files" if x.type is Path or x.metavar in ("文件", "模板文件", "合同文件", "结果表", "清单") else " "
 
-    out = ["#compdef device", "# 由 device --print-completion 生成，不要手改；改了命令后重新生成（tests 会核对）", "",
-           "_device_fields() {", words("fields", cli.FIELD)]
+    out = [*catalog.header("device"), "_device_fields() {", words("fields", cli.FIELD)]
     for field, table in cli.VALUES.items():
         if field in cli.FIELD:
             out += [words("found", table), f"  if compset -P {q(field + '=')}; then _describe -t values {q(field)} found; return; fi"]
@@ -184,23 +153,13 @@ def completion(top: argparse.ArgumentParser) -> str:
             "  _describe -t devices 设备 found", "}",
             "_device_photos() {", "  local -a found; found=( ${(f)\"$(command device _complete photos \"$(_device_where)\" 2>/dev/null)\"} )",
             "  _describe -t photos 照片 found", "}", "",
-            "_device() {", '  local device_root="" i', '  for (( i=2; i<CURRENT; i++ )); do [[ $words[i] == --root ]] && device_root=$words[i+1]; done', "  if (( CURRENT == 2 )); then", "    local ret=1", *grouped(cli.GROUPS, {c.dest: c.help for c in sub._choices_actions}, q),
+            "_device() {", '  local device_root="" i', '  for (( i=2; i<CURRENT; i++ )); do [[ $words[i] == --root ]] && device_root=$words[i+1]; done', "  if (( CURRENT == 2 )); then", "    local ret=1", *catalog.grouped(cli.GROUPS, {c.dest: c.help for c in sub._choices_actions}),
             "    [[ $PREFIX == -* ]] && _arguments " + " ".join(q(f"{o}[{esc(x.help)}]" + ("" if x.nargs == 0 else f":{esc(x.metavar)}:_files -/"))
                                                                for x in top._actions for o in x.option_strings) + " && ret=0",
             "    return ret", "  fi", "  local cmd=$words[2]", "  shift words; (( CURRENT-- ))", "  case $cmd in"]
     for name, p in sub.choices.items():
-        specs = []
-        for x in p._actions:
-            meta = esc(x.metavar or x.dest)
-            tail = "" if x.nargs == 0 else f":{meta}:{values(x)}"
-            if x.option_strings:
-                star = "*" if isinstance(x, argparse._AppendAction) else f"({' '.join(x.option_strings)})"
-                specs += [q(f"{star}{o}[{esc(x.help or '')}]{tail}") for o in x.option_strings]
-            else:
-                specs.append(q({"*": "*", "?": ":"}.get(x.nargs, "") + tail))
-        out += [f"    {name}) _arguments -s " + " \\\n      ".join(specs) + " ;;"]
-    return "\n".join([*out, "  esac", "}", "", "if [[ ${funcstack[1]-} == _device ]]; then", '  _device "$@"', "else",
-                      "  compdef _device device", "fi", ""])
+        out += [f"    {name}) _arguments -s " + " \\\n      ".join(catalog.specs(p, values)) + " ;;"]
+    return "\n".join([*out, "  esac", "}", *catalog.footer("device")])
 
 
 def complete(args: list[str]) -> int:
@@ -244,10 +203,4 @@ def complete(args: list[str]) -> int:
 
 
 def emit(flag: str, top: argparse.ArgumentParser) -> None:
-    if flag == "--describe":
-        for t in tasks():
-            print(json.dumps(t, ensure_ascii=False))
-    elif flag.startswith("--print-completion"):
-        sys.stdout.write(completion(top))
-    else:
-        print(json.dumps(commands(top), ensure_ascii=False))
+    catalog.emit(flag, tasks, lambda: commands(top), lambda: completion(top))

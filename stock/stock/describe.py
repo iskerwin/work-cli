@@ -2,10 +2,8 @@
 from __future__ import annotations
 
 import argparse
-from . import usage
-import json
-import re
-from pathlib import Path
+
+from . import catalog, usage
 
 TASKS = [
     ("打开采购库存选择界面", "stock", ["采购", "库存", "仓库", "进销存", "物料"], ""),
@@ -102,13 +100,10 @@ EXAMPLES.update({f"stock {key}": lines for key, lines in usage.EXAMPLES.items()}
 
 
 def tasks() -> list[dict]:
-    here = Path(__file__)
-    source = "~/" + str(here.relative_to(Path.home())) if here.is_relative_to(Path.home()) else str(here)
-    return [{"group": "采购库存", "task": t, "how": "run", "run": run, "keywords": k, **({"then": then} if then else {}), "source": f"{source}:{n}"} for n, (t, run, k, then) in enumerate(TASKS, 11)]
+    return catalog.tasks(__file__, "采购库存", TASKS)
 
 
-def subs(p: argparse.ArgumentParser) -> argparse._SubParsersAction | None:
-    return next((x for x in p._actions if isinstance(x, argparse._SubParsersAction)), None)
+subs = catalog.subs
 
 
 def walk(p: argparse.ArgumentParser, path: str = "stock", text: str = ""):
@@ -120,38 +115,17 @@ def walk(p: argparse.ArgumentParser, path: str = "stock", text: str = ""):
 
 
 def commands(top) -> dict:
-    out = []
-    for path, text, p in walk(top):
-        real = [x for x in p._actions if not isinstance(x, (argparse._HelpAction, argparse._SubParsersAction))]
-        name = path.partition(" ")[2]
-        marks = [f"[{x.metavar}]" if x.nargs in ("?", "*") else f"<{x.metavar}>" for x in real if not x.option_strings]
+    def about(name, p):
         leaf = not subs(p)
-        out.append({"path": path, "parent": path.rpartition(" ")[0], "usage": " ".join([path, *marks]), "desc": text, "help": p.format_help(), "examples": EXAMPLES[path],
-                    "options": [{"flag": x.option_strings[-1] if x.option_strings else "", "value": "" if x.nargs == 0 else str(x.metavar), "required": bool(x.required), "type": "str", "default": None,
-                                 "choices": list(x.choices or []), "desc": x.help % {}} for x in real],
-                    "effect": "write" if leaf and name not in READS else "read", "undo": leaf and name not in READS | NO_UNDO})
-    return {"version": 1, "commands": out, "moved": {}}
+        return EXAMPLES[f"stock {name}".strip()], "write" if leaf and name not in READS else "read", leaf and name not in READS | NO_UNDO
+    return catalog.commands("stock", top, top.description, about)
 
 
-# ── zsh 补全 ──
-
-def quote(text: str) -> str:
-    return "'" + text.replace("'", "'\\''") + "'"
+quote = catalog.q
 
 
 def entries(table: dict[str, str]) -> str:
     return " ".join(quote(f"{k.replace(':', chr(92) + ':')}:{v}") for k, v in table.items())
-
-
-def grouped(groups, about: dict[str, str], quote, pad: str = "    ") -> list[str]:
-    """按组列出命令的 zsh 语句，结果放在 ret。自己排版：_describe 每组各自对齐，组间会错开；
-    local-ordered 是 dotfiles 里 fzf-tab 不重排的上下文。有候选要返回 0，否则 zsh 换匹配规则重跑，顺序会乱。"""
-    wide = max(map(len, about))
-    out = ['local curcontext="${curcontext%:*}:local-ordered"', "local -a found labels"]
-    for title, names in groups:
-        out += [f"found=( {' '.join(names)} )", f"labels=( {' '.join(quote(f'{n:<{wide}}  -- {about[n]}') for n in names)} )",
-                f"compadd -V {quote(title)} -X {quote(title)} -l -d labels -a found && ret=0"]
-    return [pad + x for x in out]
 
 
 def complete(kind):
@@ -203,41 +177,23 @@ def completion(top) -> str:
             return func('  local -a vals; vals=(${(f)"$(command stock _complete ' + x.metavar + ' 2>/dev/null)"}); compadd -a vals')
         return "_files" if getattr(x, "files", False) else " "
 
-    def esc(text: str) -> str:
-        return re.sub(r"([\[\]:\\])", r"\\\1", text % {})
-
     def node(path: str, p, depth: str) -> list[str]:
-        specs = []
-        for x in p._actions:
-            if isinstance(x, argparse._SubParsersAction):
-                continue
-            tail = "" if x.nargs == 0 else f":{esc(x.metavar)}:{values(x)}"
-            if x.option_strings:
-                star = "*" if isinstance(x, argparse._AppendAction) else f"({' '.join(x.option_strings)})"
-                specs += [quote(f"{star}{o}[{esc(x.help)}]{tail}") for o in x.option_strings]
-            else:
-                specs.append(quote({"*": "*", "+": "*", "?": ":"}.get(x.nargs, "") + tail))
+        specs = catalog.specs(p, values)
         s = subs(p)
         if not s:
             return [f"{depth}_arguments -s -S " + f" \\\n{depth}  ".join(specs)]
         table = {c.dest: c.help for c in s._choices_actions}
         groups = cli.GROUPS if path == "stock" else cli.ACTION_GROUPS.get(path.partition(" ")[2], {s.metavar: tuple(table)})
         out = [f"{depth}if (( CURRENT == 2 )); then", f"{depth}  if [[ $PREFIX == -* ]]; then _arguments {' '.join(specs)}; return; fi",
-               f"{depth}  local ret=1", *grouped(groups.items(), table, quote, depth + "  "), f"{depth}  return ret", f"{depth}fi", f"{depth}shift words; (( CURRENT-- ))", f"{depth}case $words[1] in"]
+               f"{depth}  local ret=1", *catalog.grouped(groups.items(), table, pad=depth + "  "), f"{depth}  return ret", f"{depth}fi", f"{depth}shift words; (( CURRENT-- ))", f"{depth}case $words[1] in"]
         for name in table:
             out += [f"{depth}  {name})", *node(f"{path} {name}", s.choices[name], depth + "    "), f"{depth}    ;;"]
         return [*out, f"{depth}esac"]
 
     main = node("stock", top, "  ")
-    head = ["#compdef stock", "# 由 stock --print-completion 生成，不要手改；改了命令后重新生成（tests 会核对）", ""]
     helpers = [f"{name}() {{\n{body}\n}}" for body, name in bodies.items()]
-    return "\n".join([*head, *helpers, "", "_stock() {", *main, "}", "", "if [[ ${funcstack[1]-} == _stock ]]; then", '  _stock "$@"', "else", "  compdef _stock stock", "fi"])
+    return "\n".join([*catalog.header("stock"), *helpers, "", "_stock() {", *main, "}", *catalog.footer("stock")])
 
 
 def emit(flag: str, top) -> None:
-    if flag == "--describe":
-        print("\n".join(json.dumps(t, ensure_ascii=False) for t in tasks()))
-    elif flag == "--describe-commands":
-        print(json.dumps(commands(top), ensure_ascii=False))
-    else:
-        print(completion(top))
+    catalog.emit(flag, tasks, lambda: commands(top), lambda: completion(top))

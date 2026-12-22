@@ -385,7 +385,8 @@ _doc_cmd_template_rollback() {
 }
 _doc_cmd_template() {
   if (( CURRENT == 2 )); then
-    local curcontext="${curcontext%:*}:local-ordered" ret=1
+    local ret=1
+    local curcontext="${curcontext%:*}:local-ordered"
     local -a found labels
     found=( list show compare preview )
     labels=( 'list      -- 列出通用和私有模板' 'show      -- 查看模板的版本和变量' 'compare   -- 比较两个版本' 'preview   -- 另存一份用来预览' )
@@ -513,7 +514,8 @@ _doc_cmd_quote_expand() {
 }
 _doc_cmd_quote() {
   if (( CURRENT == 2 )); then
-    local curcontext="${curcontext%:*}:local-ordered" ret=1
+    local ret=1
+    local curcontext="${curcontext%:*}:local-ordered"
     local -a found labels
     found=( new edit sync )
     labels=( 'new      -- 新建报价，可从客户清单、底价单或 stock 测算导入' 'edit     -- 修改明细、系数、安装、折扣、目标总价等' 'sync     -- 合并底价单和报价单里的手工改动' )
@@ -646,7 +648,8 @@ _doc_cmd_contract_remind() {
 }
 _doc_cmd_contract() {
   if (( CURRENT == 2 )); then
-    local curcontext="${curcontext%:*}:local-ordered" ret=1
+    local ret=1
+    local curcontext="${curcontext%:*}:local-ordered"
     local -a found labels
     found=( new edit )
     labels=( 'new      -- 起草合同' 'edit     -- 修改条款、角色和要填的内容' )
@@ -734,7 +737,8 @@ _doc_cmd_bundle_save() {
 }
 _doc_cmd_bundle() {
   if (( CURRENT == 2 )); then
-    local curcontext="${curcontext%:*}:local-ordered" ret=1
+    local ret=1
+    local curcontext="${curcontext%:*}:local-ordered"
     local -a found labels
     found=( show check make save )
     labels=( 'show   -- 查看组合里有哪些文件' 'check  -- 列出项目缺哪些文件' 'make   -- 补齐缺的草稿，更新没改过的草稿' 'save   -- 把调整后的组合存成自己的' )
@@ -873,7 +877,8 @@ _doc_cmd_config_restore() {
 }
 _doc_cmd_config() {
   if (( CURRENT == 2 )); then
-    local curcontext="${curcontext%:*}:local-ordered" ret=1
+    local ret=1
+    local curcontext="${curcontext%:*}:local-ordered"
     local -a found labels
     found=( show set )
     labels=( 'show     -- 查看全部设置和位置' 'set      -- 修改设置' )
@@ -973,7 +978,8 @@ _doc_cmd_form() {
 }
 _doc() {
   if (( CURRENT == 2 )); then
-    local curcontext="${curcontext%:*}:local-ordered" ret=1
+    local ret=1
+    local curcontext="${curcontext%:*}:local-ordered"
     local -a found labels
     found=( list show new format extract compare check export )
     labels=( 'list          -- 列出模板或档案' 'show          -- 查看模板规则或档案详情' 'new           -- 在当前目录新建空白文档' 'format        -- 用标准样板整理报价、清单、验收单或方案' 'extract       -- 提取合同信息、清单或条款（保留来源）' 'compare       -- 按名称、品牌、型号和单位核对两份清单' 'check         -- 分级检查 Word、Excel 和 PDF' 'export        -- 检查并另存 PDF（不发送）' )
