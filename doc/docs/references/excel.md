@@ -22,11 +22,11 @@
 
 报价单, 底价清单, 工程量清单, 增项清单, 费用清单 and 采购清单 follow the formatting rules above, plus these:
 
-- Layout from top to bottom: title; a block for project, customer, quotation date and validity; the header row; `一、` `二、` section rows, each followed by its items and a 小计 row; then 合计（不含税）, 税金 and 价税合计; then terms and notes. Each sheet holds one table. Put a second table on its own sheet, not under the first.
+- Layout from top to bottom: title; a block for project, customer, quotation date and validity; the header row; `一、` `二、` section rows, each followed by its items and a 小计 row; then 价税合计 (sum the tax-inclusive amounts directly); then terms and notes. Each sheet holds one table. Put a second table on its own sheet, not under the first.
 - Header units state the basis: `单价（元，含税）` or `单价（元，不含税）`, never a bare `单价`.
 - Line amounts: `合价 = 数量 × 单价` is one formula filled down the whole column, `=ROUND(E5*F5,2)`. Rows with quantity 0 keep the formula. Never type an amount, and never type a lump sum on a section row.
 - Subtotals: each 小计 is `=SUBTOTAL(9,G5:G12)`, and the grand total is `=SUBTOTAL(9,G5:G40)` over the whole block, which skips the subtotals inside it. Alternatively, total by category with `SUMIFS`. A typed figure on a section row is counted twice by the grand total.
-- Tax:
+- Omit tax rates and tax amounts on standard tax-inclusive quotes. For explicit tax breakdowns:
   - Every rate sits in its own labelled cell (`税率` `13%`) and formulas refer to it absolutely (`=G41*$C$3`).
   - Goods, installation and services often carry different rates (13%, 9%, 6%). Give each rate its own labelled cell and its own tax row, and say which items each covers.
   - Round the tax with `ROUND` at two decimals.

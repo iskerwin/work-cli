@@ -365,3 +365,15 @@ def test_minutes_local_fill(tmp_path, run, js):
     for args in [("--set", "写错=测试"), ("--example",), ("--values", source, "--set", "议题=重复")]:
         run("fill", "会议纪要", tmp_path / "错.docx", *args, "-y", code=2)
         assert not (tmp_path / "错.docx").exists()
+
+
+def test_quote_includes_tax_without_separate_tax_rows():
+    from doc.engine.make_xlsx import make, to_bytes
+
+    part = {"名称": "设备", "明细": [["主机", "", "", "台", 2, 113, ""]]}
+    for item in (part, {**part, "税率": 0.13}):
+        sheet = openpyxl.load_workbook(io.BytesIO(to_bytes(make("报价单", {"分项": [item]}))), data_only=True).active
+        assert sheet["G5"].value == "单价（元，含税）"
+        assert sheet["H9"].value == 226
+        assert sheet["A10"].value == "人民币大写"
+        assert sheet.max_row == 10

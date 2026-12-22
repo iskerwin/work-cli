@@ -158,9 +158,9 @@ def dec(x) -> Decimal:
 QUOTE = ["序号", "名称", "品牌", "规格型号", "单位", "数量", "单价（元，含税）", "合价（元，含税）", "备注"]
 QUOTE_W = [6, 24, 11, 34, 7, 8, 17, 17, 18]
 QUOTE_BLANK = {"标题": "报价单", "客户": "", "项目": "", "报价单位": "", "报价日期": "", "联系人": "", "有效期": "",
-               "分项": [{"名称": "设备、材料", "税率": 0.13, "明细": [[""] * 7] * 3}, {"名称": "安装、调试", "税率": 0.09, "明细": [[""] * 7]},
-                       {"名称": "软件、技术服务", "税率": 0.06, "明细": [[""] * 7]}],
-               "说明": ["税率按实际开票填写；小规模纳税人按征收率填写。", "交货期：", "付款方式：", "质保期：", "不含："]}
+               "分项": [{"名称": "设备、材料", "明细": [[""] * 7] * 3}, {"名称": "安装、调试", "明细": [[""] * 7]},
+                       {"名称": "软件、技术服务", "明细": [[""] * 7]}],
+               "说明": ["交货期：", "付款方式：", "质保期：", "不含："]}
 
 
 def quote(v: dict) -> Workbook:
@@ -169,7 +169,7 @@ def quote(v: dict) -> Workbook:
     s.info([(k, v.get(k, "")) for k in ("客户", "报价单位", "项目", "联系人", "报价日期", "有效期")], 5)
     s.head(QUOTE)
     first = s.row + 1
-    subtotals, grand = [], Decimal(0)
+    grand = Decimal(0)
     for k, part in enumerate(v["分项"]):
         s.next()
         s.put(1, "一二三四五六七八九十"[k], bold=True, h="center")
@@ -189,7 +189,7 @@ def quote(v: dict) -> Workbook:
             s.put(8, f"=ROUND(F{r}*G{r},2)", h="right", fmt=MONEY, v=amount), s.put(9, note)
         s.next()
         s.put(1, "小计", bold=True, h="right", to=7)
-        subtotals.append((part["名称"], part["税率"], s.put(8, f"=SUBTOTAL(9,H{start}:H{s.row - 1})", bold=True, h="right", fmt=MONEY, v=part_sum), part_sum))
+        s.put(8, f"=SUBTOTAL(9,H{start}:H{s.row - 1})", bold=True, h="right", fmt=MONEY, v=part_sum)
         grand += part_sum
         s.put(9, "")
     last = s.row
@@ -202,12 +202,6 @@ def quote(v: dict) -> Workbook:
     s.next()
     s.put(1, "人民币大写", bold=True, h="right", to=3)
     s.put(4, words(total), bold=True, to=s.n, v=money.words(grand))
-    for name, rate, sub, value in subtotals:
-        s.next()
-        s.put(1, f"其中增值税：{name}", h="right", to=6)
-        at = s.put(7, rate, h="right", fmt="0%")
-        s.put(8, f"=ROUND({sub}/(1+{at})*{at},2)", h="right", fmt=MONEY, v=money.cents(value / (1 + dec(rate)) * dec(rate)))
-        s.put(9, "")
     if v["说明"]:  # one cell, so a page break never splits it
         lines = ["说明", *(f"{i}. {line}" for i, line in enumerate(v["说明"], 1))]
         s.next(min(409.0, sum(s.fit([line], [sum(QUOTE_W)]) - 4 for line in lines) + 6))

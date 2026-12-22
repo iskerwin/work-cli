@@ -202,8 +202,6 @@ def workbook(name, src, company, project, tax, template=None):
         if price is None:
             raise DocError(f"{row['来源']} 缺含税单价，请补充或用 --map 单价=原列名，不能用进价代替")
         rate = row.get("税率") or tax
-        if rate == "":
-            src.异常.append("未指定税率，税率栏留空，定稿前请核实")
         pct = money.rate(rate) if rate != "" else None
         parts.setdefault((text("分项") or "设备、材料", pct), []).append([*item, unit, n, price, ""])
     if len(parts) > 10:
@@ -213,10 +211,6 @@ def workbook(name, src, company, project, tax, template=None):
                   {"名称": k, "税率": rate, "明细": rows} for (k, rate), rows in parts.items()]})
     wb = make_xlsx.make(name, values)
     ws = wb.active
-    if name == "报价单":
-        for c in ws["A"]:
-            if str(c.value).startswith("其中增值税") and ws.cell(c.row, 7).value is None:
-                ws.cell(c.row, 8).value = None
     if template:
         check_template(name, template, ".xlsx")
         master = openpyxl.load_workbook(io.BytesIO(template)).worksheets[0]

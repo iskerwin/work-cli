@@ -124,7 +124,7 @@ class Public:
 
         one = len({id(x[0]) for x in self.rows}) == 1 and self.rows[0][0] is s
         parts = []
-        for t in d["税"]:
+        for t in (d["税"] if self.mode != "含税" else []):
             mine = [(sh, r) for sh, r, x in self.rows if (money.rate(x["税率"]) or 0) == t["税率"]]
             what = "、".join(dict.fromkeys(x["分项"].split("/")[0] for sh, r, x in self.rows if (money.rate(x["税率"]) or 0) == t["税率"]))
             if one:
@@ -134,9 +134,7 @@ class Public:
                 for sh, r in mine:
                     by.setdefault(sh.ws.title, []).append(r)
                 area = ",".join(f"'{name}'!{x}" for name, rs in by.items() for x in _runs(rs, "H" if self.mode != "并列" else "K").split(","))
-            if self.mode == "含税":
-                row(f"其中增值税：{what}", f"=ROUND(SUM({area})/(1+RATE)*RATE,2)", t["税额"], t["税率"])
-            elif self.mode == "未税":
+            if self.mode == "未税":
                 parts.append(row(f"税金：{what}", f"=ROUND(SUM({area})*RATE,2)", t["税额"], t["税率"]))
             else:
                 row(f"其中增值税：{what}", f"=SUM({area})", t["税额"], t["税率"])

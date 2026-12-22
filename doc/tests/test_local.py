@@ -66,6 +66,7 @@ def test_quote(here, run, qty):
     run("format", "报价单", "清单.xlsx", "-y")
     wb = openpyxl.load_workbook("清单_报价单.xlsx", data_only=True)
     assert 30.5 * qty in [c.value for c in wb.active["H"]]
+    assert not any("其中增值税" in str(c.value) for c in wb.active["A"])
     assert "已存在" in run("format", "报价单", "清单.xlsx", "-y", code=2)
 
 
